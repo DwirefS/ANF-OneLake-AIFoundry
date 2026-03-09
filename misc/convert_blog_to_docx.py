@@ -170,8 +170,16 @@ def create_blog_docx():
     # ── Horizontal rule ──
     doc.add_paragraph('─' * 80).paragraph_format.space_after = Pt(12)
 
+    import sys
+    if len(sys.argv) < 3:
+        input_path = '/Users/dwirefs/Documents/VibeProjects/ANF-OneLake-AIFoundry/misc/blog-anf-object-api-agentic-ai.md'
+        output_path = '/Users/dwirefs/Documents/VibeProjects/ANF-OneLake-AIFoundry/misc/blog-anf-object-api-agentic-ai.docx'
+    else:
+        input_path = sys.argv[1]
+        output_path = sys.argv[2]
+
     # ── Read the markdown and parse ──
-    with open('/home/user/ANF-OneLake-AIFoundry/misc/blog-anf-object-api-agentic-ai.md', 'r') as f:
+    with open(input_path, 'r') as f:
         md = f.read()
 
     lines = md.split('\n')
@@ -187,7 +195,7 @@ def create_blog_docx():
 
         # Skip the title block (first H1, subtitle, first ---)
         if skip_title:
-            if line.startswith('# ') or line.startswith('*How a focused') or line.strip() == '---':
+            if line.startswith('# ') or line.startswith('*How') or line.strip() == '---':
                 i += 1
                 if line.strip() == '---':
                     skip_title = False
@@ -385,7 +393,6 @@ def create_blog_docx():
                                 run.bold = True
 
     # Save
-    output_path = '/home/user/ANF-OneLake-AIFoundry/misc/blog-anf-object-api-agentic-ai.docx'
     doc.save(output_path)
     print(f'Word document saved to: {output_path}')
 
