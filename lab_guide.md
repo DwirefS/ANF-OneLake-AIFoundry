@@ -333,6 +333,23 @@ The command returns a JSON response with `"provisioningState": "Accepted"`. The 
 
 ✅ **Verification**: You have saved three values that you will need in later steps: Access key, Secret access key, and the endpoint URL `https://anf-workshop/workshop-bucket`.
 
+> 💡 **Best practice — store credentials in Azure Key Vault**: The S3 access key and secret are sensitive credentials displayed only once. For production or shared environments, store them in Azure Key Vault as secrets:
+>
+> ```bash
+> # In Azure Cloud Shell (Bash) — create a Key Vault if you don't have one yet
+> az keyvault create --name "anf-workshop-kv" --resource-group "HOL-Workshop-RG" --location "eastus2"
+>
+> # Store the bucket access key and secret
+> az keyvault secret set --vault-name "anf-workshop-kv" --name "anf-s3-access-key" --value "<YOUR_ACCESS_KEY>"
+> az keyvault secret set --vault-name "anf-workshop-kv" --name "anf-s3-secret-key" --value "<YOUR_SECRET_ACCESS_KEY>"
+>
+> # Retrieve later when needed (e.g., for Fabric connection in Step 7.1 or S3 CLI in Step 4.3)
+> az keyvault secret show --vault-name "anf-workshop-kv" --name "anf-s3-access-key" --query value -o tsv
+> az keyvault secret show --vault-name "anf-workshop-kv" --name "anf-s3-secret-key" --query value -o tsv
+> ```
+>
+> **Note**: When the Foundry Hub is created later (Section 10.4), it auto-provisions its own Key Vault for agent connection strings. The vault above is separate — it's specifically for your ANF S3 credentials. For a workshop/lab setting, a simple text file or notepad is sufficient, but Key Vault is the correct practice for anything beyond a demo.
+
 ---
 
 ## 4. Prepare Lab Data and Upload to ANF
