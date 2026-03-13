@@ -158,6 +158,31 @@ module aiFoundry 'modules/ai-foundry.bicep' = {
   }
 }
 
+// ---- RBAC: AI Search Managed Identity Roles (3 roles for multimodal RAG) ----
+// These are the three roles validated in DtestAI (lab_guide Section 8.3)
+
+// Role 1: Cognitive Services OpenAI User → on AI Services resource (for embeddings + image verbalization)
+resource searchCogServicesRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployRbac) {
+  name: guid(aiServices.outputs.aiServicesId, aiSearch.outputs.searchServicePrincipalId, '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+  scope: resourceGroup()
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+    principalId: aiSearch.outputs.searchServicePrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Role 2: Storage Blob Data Contributor → on Storage Account (for multimodal image extraction output)
+resource searchStorageBlobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployRbac) {
+  name: guid(aiFoundry.outputs.storageAccountName, aiSearch.outputs.searchServicePrincipalId, 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+  scope: resourceGroup()
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+    principalId: aiSearch.outputs.searchServicePrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 // ---- Outputs ----
 // These outputs are consumed by the post-deployment PowerShell scripts
 
@@ -196,3 +221,5 @@ output aiServicesEndpoint string = aiServices.outputs.aiServicesEndpoint
 // AI Foundry
 output aiHubName string = aiFoundry.outputs.aiHubName
 output aiProjectName string = aiFoundry.outputs.aiProjectName
+output storageAccountName string = aiFoundry.outputs.storageAccountName
+output keyVaultName string = aiFoundry.outputs.keyVaultName

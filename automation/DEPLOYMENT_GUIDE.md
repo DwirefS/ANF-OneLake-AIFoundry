@@ -239,7 +239,7 @@ This is not data duplication in the traditional sense. The search index is a der
 | `vmAdminUsername` | string | `azureuser` | Gateway VM admin username |
 | `vmAdminPassword` | securestring | — | Gateway VM admin password (min 12 chars, complexity required) |
 | `userObjectId` | string | — | Your Azure AD object ID (use `az ad signed-in-user show --query id -o tsv`) |
-| `anfPoolSizeTiB` | int | `2` | ANF capacity pool size (minimum 2 TiB for Standard tier; 1 TiB for Flexible) |
+| `anfPoolSizeTiB` | int | `1` | ANF capacity pool size (minimum 2 TiB for Standard tier; 1 TiB for Flexible) |
 | `anfVolumeQuotaGiB` | int | `100` | ANF volume quota in GiB |
 | `deployRbac` | bool | `true` | Set to `false` if you lack User Access Administrator role (Code Change 1) |
 | `deployPublicIp` | bool | `true` | Set to `false` if subscription has "Do Not Allow Public IPs" policy (Code Change 2) |
@@ -537,7 +537,7 @@ Body: { "principal": { "id": "<MI-ObjectID>", "type": "ServicePrincipal" }, "rol
 - `chunk` (the actual text content, searchable with Lucene analyzer)
 - `title` (source file name)
 - `source_url` (source file path for citations)
-- `vector` (1536-dimensional HNSW vector with cosine similarity)
+- `vector` (3072-dimensional HNSW vector with cosine similarity)
 - Semantic search configuration on the `chunk` field
 
 #### `configs/agent-system-prompt.txt` — Agent System Prompt
@@ -1029,7 +1029,7 @@ The auto-generated TLS certificate expires after 365 days. To renew:
 | `RequestDisallowedByPolicy` on PublicIP resource | "Do Not Allow Public IPs" Azure Policy | Pass `deployPublicIp: false` to deploy.ps1 |
 | `AuthorizationFailed` on RBAC role assignment | User lacks User Access Administrator role | Pass `deployRbac: false`; assign role manually after deployment |
 | `SubnetDelegationNotFound` | ANF subnet delegation missing | Verify subnet has delegation to `Microsoft.NetApp/volumes` |
-| `CapacityPoolSizeTooSmall` | Minimum 2 TiB for Standard tier | Use Standard (2 TiB min) or Flexible (1 TiB min) |
+| `CapacityPoolSizeTooSmall` | Minimum 1 TiB for Flexible tier | Use Flexible (1 TiB min, recommended) or Standard (2 TiB min) |
 | `QuotaExceeded` | Regional quota for VM or models (GPT-4o) | Try different region or request quota increase. GPT-4o available in: eastus2, swedencentral, westus3 |
 | `InvalidModelVersion` | Model version unavailable in region | Check Azure OpenAI model availability for your region |
 

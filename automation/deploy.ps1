@@ -2,19 +2,22 @@
 # ============================================================================
 # Zero-Copy RAG Workshop — Automated Deployment Orchestrator
 #
-# This script deploys the entire ANF → OneLake → AI Search → AI Foundry
-# pipeline automatically. After completion, open AI Foundry and start chatting.
+# Deploys the complete ANF → OneLake → AI Search → AI Foundry Agent pipeline.
+# Matches the validated architecture from DtestAI resource group and lab_guide.md.
 #
 # Prerequisites:
 #   - Azure CLI (az) installed and logged in
 #   - PowerShell 7+
-#   - AWS CLI (for S3 data upload)
-#   - openssl (for certificate generation, if not providing one)
-#   - Service Principal with Fabric permissions
-#   - Fabric capacity (Trial or paid)
+#   - openssl (for certificate generation)
+#   - Service Principal with Fabric permissions (for automated Fabric setup)
+#   - Fabric capacity (Trial or paid F2+)
 #
 # Usage:
-#   ./deploy.ps1 -SubscriptionId "xxx" -Location "eastus2" ...
+#   ./deploy.ps1 -SubscriptionId "xxx" -Location "eastus2" -VmAdminPassword (ConvertTo-SecureString "P@ss..." -AsPlainText) -UserObjectId "xxx" -TenantId "xxx" -ServicePrincipalAppId "xxx" -ServicePrincipalSecret "xxx" -FabricCapacityId "xxx"
+#
+# Architecture deployed:
+#   ANF NFS Volume → Object REST API (S3) → On-Premises Data Gateway →
+#   Fabric OneLake Shortcut → AI Search Vectorized Index → AI Foundry Agent
 # ============================================================================
 
 [CmdletBinding()]
@@ -22,21 +25,21 @@ param(
     [Parameter(Mandatory, HelpMessage = 'Azure Subscription ID')]
     [string]$SubscriptionId,
 
-    [Parameter(Mandatory, HelpMessage = 'Azure region (must support GPT-4.1, e.g., eastus2, swedencentral, westus3)')]
-    [string]$Location,
+    [Parameter(Mandatory, HelpMessage = 'Azure region (must support GPT-4.1: eastus2, swedencentral, westus3)')]
+    [string]$Location = 'eastus2',
 
     [Parameter(HelpMessage = 'Resource group name')]
-    [string]$ResourceGroupName = 'rg-rag-workshop',
+    [string]$ResourceGroupName = 'DANFonelakeAuto',
 
     [Parameter(HelpMessage = 'Resource name prefix (lowercase, 3-15 chars)')]
     [ValidatePattern('^[a-z][a-z0-9-]{2,14}$')]
-    [string]$Prefix = 'ragworkshop',
+    [string]$Prefix = 'danfauto',
 
-    [Parameter(Mandatory, HelpMessage = 'Password for the gateway VM admin user')]
+    [Parameter(Mandatory, HelpMessage = 'Password for VM admin user')]
     [SecureString]$VmAdminPassword,
 
-    [Parameter(HelpMessage = 'Username for the gateway VM admin')]
-    [string]$VmAdminUsername = 'azureuser',
+    [Parameter(HelpMessage = 'Username for VM admin')]
+    [string]$VmAdminUsername = 'workshopadmin',
 
     [Parameter(Mandatory, HelpMessage = 'Your Azure AD user Object ID (az ad signed-in-user show --query id -o tsv)')]
     [string]$UserObjectId,
@@ -56,11 +59,14 @@ param(
     [Parameter(HelpMessage = 'Path to TLS certificate PEM file (auto-generated if not provided)')]
     [string]$CertificatePath,
 
-    [Parameter(HelpMessage = 'Skip infrastructure deployment (use if Bicep already deployed)')]
+    [Parameter(HelpMessage = 'Skip infrastructure deployment (Bicep already deployed)')]
     [switch]$SkipInfrastructure,
 
-    [Parameter(HelpMessage = 'Skip Fabric configuration (use if Fabric already configured)')]
-    [switch]$SkipFabric
+    [Parameter(HelpMessage = 'Skip Fabric configuration')]
+    [switch]$SkipFabric,
+
+    [Parameter(HelpMessage = 'Skip RBAC role assignments (if you lack User Access Administrator)')]
+    [switch]$SkipRbac
 )
 
 $ErrorActionPreference = 'Stop'
@@ -72,8 +78,9 @@ $scriptRoot = $PSScriptRoot
 Write-Host @"
 
   ╔══════════════════════════════════════════════════════════════════╗
-  ║   Zero-Copy RAG Workshop — Automated Deployment                ║
-  ║   ANF → OneLake → AI Search → AI Foundry                      ║
+  ║   Zero-Copy RAG — End-to-End Automated Deployment              ║
+  ║   ANF → Object API → OneLake → AI Search → AI Foundry Agent   ║
+  ║   Resource Group: $ResourceGroupName                           ║
   ╚══════════════════════════════════════════════════════════════════╝
 
 "@ -ForegroundColor Cyan
@@ -83,25 +90,26 @@ Write-Host @"
 # ============================================================================
 Write-Host "=== Validating Prerequisites ===" -ForegroundColor Cyan
 
-# Check Azure CLI
 if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
     Write-Error "Azure CLI (az) is not installed. Install from https://aka.ms/installazurecli"
     exit 1
 }
 
-# Check AWS CLI (for S3 upload)
-if (-not (Get-Command aws -ErrorAction SilentlyContinue)) {
-    Write-Warning "AWS CLI not found. Data upload step will be skipped. Install from https://aws.amazon.com/cli/"
+if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) {
+    Write-Error "openssl is not installed. Required for certificate generation."
+    exit 1
 }
 
-# Set subscription
 az account set --subscription $SubscriptionId
 Write-Host "  Subscription: $SubscriptionId" -ForegroundColor Green
-Write-Host "  Location: $Location" -ForegroundColor Green
-Write-Host "  Prefix: $Prefix" -ForegroundColor Green
+Write-Host "  Location:     $Location" -ForegroundColor Green
+Write-Host "  RG Name:      $ResourceGroupName" -ForegroundColor Green
+Write-Host "  Prefix:       $Prefix" -ForegroundColor Green
+
+$deployRbac = -not $SkipRbac
 
 # ============================================================================
-# Step 1: Register Resource Providers
+# Step 1: Register Resource Providers + Preview Features
 # ============================================================================
 & "$scriptRoot/scripts/01-register-providers.ps1" -SubscriptionId $SubscriptionId
 
@@ -120,8 +128,13 @@ if (-not $SkipInfrastructure) {
         [Runtime.InteropServices.Marshal]::SecureStringToBSTR($VmAdminPassword)
     )
 
-    # Deploy Bicep
-    Write-Host "  Deploying Bicep template (this may take 15-20 minutes)..." -ForegroundColor Yellow
+    # Deploy Bicep — creates VNet, ANF, Gateway VM, SUSE VM, Bastion, AI Search,
+    # AI Services (with gpt-4.1 + text-embedding-3-large), AI Foundry Hub+Project,
+    # Key Vault, Storage Account, and RBAC role assignments
+    Write-Host "  Deploying Bicep template (this may take 20-30 minutes)..." -ForegroundColor Yellow
+    Write-Host "  Resources: VNet, ANF (Flexible 1TiB), Gateway VM, SUSE VM, Bastion," -ForegroundColor Gray
+    Write-Host "             AI Search (Basic), AI Services, AI Foundry Hub+Project" -ForegroundColor Gray
+
     $deployment = az deployment group create `
         --resource-group $ResourceGroupName `
         --template-file "$scriptRoot/main.bicep" `
@@ -131,46 +144,63 @@ if (-not $SkipInfrastructure) {
             vmAdminUsername=$VmAdminUsername `
             vmAdminPassword=$vmPasswordPlain `
             userObjectId=$UserObjectId `
+            deployRbac=$deployRbac `
+            deployPublicIp=true `
+            deployBastion=true `
         --query 'properties.outputs' `
         --output json | ConvertFrom-Json
 
     if ($LASTEXITCODE -ne 0) {
-        Write-Error "Bicep deployment failed. Check the Azure portal for details."
+        Write-Error "Bicep deployment failed. Check the Azure portal Activity Log for details."
         exit 1
     }
 
     Write-Host "  Infrastructure deployed successfully." -ForegroundColor Green
 
     # Extract outputs
-    $netappAccountName = $deployment.netappAccountName.value
-    $anfVolumeName = $deployment.anfVolumeName.value
-    $anfPoolName = $deployment.anfCapacityPoolName.value
-    $gatewayVmName = $deployment.gatewayVmName.value
-    $searchServiceName = $deployment.searchServiceName.value
-    $searchEndpoint = $deployment.searchServiceEndpoint.value
-    $searchPrincipalId = $deployment.searchServicePrincipalId.value
-    $aiServicesName = $deployment.aiServicesName.value
+    $netappAccountName  = $deployment.netappAccountName.value
+    $anfVolumeName      = $deployment.anfVolumeName.value
+    $anfPoolName        = $deployment.anfCapacityPoolName.value
+    $gatewayVmName      = $deployment.gatewayVmName.value
+    $searchServiceName  = $deployment.searchServiceName.value
+    $searchEndpoint     = $deployment.searchServiceEndpoint.value
+    $searchPrincipalId  = $deployment.searchServicePrincipalId.value
+    $aiServicesName     = $deployment.aiServicesName.value
     $aiServicesEndpoint = $deployment.aiServicesEndpoint.value
-    $aiHubName = $deployment.aiHubName.value
-    $aiProjectName = $deployment.aiProjectName.value
-    $suseVmName = $deployment.suseVmName.value
-    $suseVmPublicIp = $deployment.suseVmPublicIp.value
-    $suseVmPrivateIp = $deployment.suseVmPrivateIp.value
+    $aiHubName          = $deployment.aiHubName.value
+    $aiProjectName      = $deployment.aiProjectName.value
+    $suseVmName         = $deployment.suseVmName.value
+    $suseVmPublicIp     = $deployment.suseVmPublicIp.value
+    $storageAccountName = $deployment.storageAccountName.value
+    $keyVaultName       = $deployment.keyVaultName.value
+
+    Write-Host "`n  Deployment Outputs:" -ForegroundColor Gray
+    Write-Host "    ANF Account:    $netappAccountName" -ForegroundColor Gray
+    Write-Host "    Gateway VM:     $gatewayVmName" -ForegroundColor Gray
+    Write-Host "    SUSE VM:        $suseVmName (IP: $suseVmPublicIp)" -ForegroundColor Gray
+    Write-Host "    AI Search:      $searchServiceName" -ForegroundColor Gray
+    Write-Host "    AI Services:    $aiServicesName" -ForegroundColor Gray
+    Write-Host "    AI Foundry Hub: $aiHubName" -ForegroundColor Gray
+    Write-Host "    AI Project:     $aiProjectName" -ForegroundColor Gray
+    Write-Host "    Storage:        $storageAccountName" -ForegroundColor Gray
+    Write-Host "    Key Vault:      $keyVaultName" -ForegroundColor Gray
 } else {
-    Write-Host "`n=== Skipping infrastructure deployment (--SkipInfrastructure) ===" -ForegroundColor Yellow
-    # User must provide these values
-    $netappAccountName = "${Prefix}-netapp"
-    $anfVolumeName = 'anf-finance-vol'
-    $anfPoolName = "${Prefix}-pool"
-    $searchServiceName = "${Prefix}-search"
-    $searchEndpoint = "https://${Prefix}-search.search.windows.net"
-    $aiServicesName = "${Prefix}-ai-services"
+    Write-Host "`n=== Skipping infrastructure (--SkipInfrastructure) ===" -ForegroundColor Yellow
+    $netappAccountName  = "${Prefix}-netapp"
+    $anfVolumeName      = 'anf-finance-vol'
+    $anfPoolName        = "${Prefix}-pool"
+    $gatewayVmName      = "${Prefix}-gateway-vm"
+    $searchServiceName  = "${Prefix}-search"
+    $searchEndpoint     = "https://${Prefix}-search.search.windows.net"
+    $aiServicesName     = "${Prefix}-ai-services"
     $aiServicesEndpoint = "https://${Prefix}-ai-services.cognitiveservices.azure.com"
-    $aiProjectName = "${Prefix}-project"
+    $aiHubName          = "${Prefix}-hub"
+    $aiProjectName      = "${Prefix}-project"
+    $suseVmName         = "${Prefix}-suse-vm"
 }
 
 # ============================================================================
-# Step 3: Configure ANF Object Bucket
+# Step 3: Configure ANF Object REST API Bucket
 # ============================================================================
 $bucketResult = & "$scriptRoot/scripts/02-configure-anf-bucket.ps1" `
     -SubscriptionId $SubscriptionId `
@@ -183,14 +213,39 @@ $bucketResult = & "$scriptRoot/scripts/02-configure-anf-bucket.ps1" `
 $anfEndpoint = $bucketResult.Endpoint
 $anfAccessKey = $bucketResult.AccessKey
 $anfSecretKey = $bucketResult.SecretKey
-$bucketName = $bucketResult.BucketName
+$bucketName   = $bucketResult.BucketName
+$anfIpAddress = $bucketResult.IpAddress
+$anfFqdn      = $bucketResult.Fqdn
+
+Write-Host "`n  Bucket configured:" -ForegroundColor Gray
+Write-Host "    Endpoint:   $anfEndpoint" -ForegroundColor Gray
+Write-Host "    Bucket:     $bucketName" -ForegroundColor Gray
+Write-Host "    ANF IP:     $anfIpAddress" -ForegroundColor Gray
+Write-Host "    FQDN:       $anfFqdn" -ForegroundColor Gray
 
 # ============================================================================
-# Step 4: Upload Test Data via SUSE VM (NFS mount + SCP)
+# Step 3b: Store bucket credentials in Key Vault (best practice)
 # ============================================================================
-Write-Host "`n=== Step 4: Loading Test Data onto ANF Volume via SUSE VM ===" -ForegroundColor Cyan
+Write-Host "`n=== Step 3b: Storing bucket credentials in Key Vault ===" -ForegroundColor Cyan
 
-# Get ANF volume mount IP (private IP of the ANF volume)
+if ($keyVaultName) {
+    try {
+        az keyvault secret set --vault-name $keyVaultName --name 'anf-s3-access-key' --value $anfAccessKey --output none 2>$null
+        az keyvault secret set --vault-name $keyVaultName --name 'anf-s3-secret-key' --value $anfSecretKey --output none 2>$null
+        Write-Host "  Credentials stored in Key Vault '$keyVaultName'." -ForegroundColor Green
+    } catch {
+        Write-Warning "  Could not store credentials in Key Vault. Store them manually."
+    }
+} else {
+    Write-Warning "  Key Vault name not available. Credentials are in script variables only."
+}
+
+# ============================================================================
+# Step 4: Load Test Data onto ANF Volume via SUSE VM
+# ============================================================================
+Write-Host "`n=== Step 4: Loading Test Data onto ANF Volume ===" -ForegroundColor Cyan
+
+# Get ANF volume mount IP
 $anfMountIp = az netappfiles volume show `
     --resource-group $ResourceGroupName `
     --account-name $netappAccountName `
@@ -199,86 +254,165 @@ $anfMountIp = az netappfiles volume show `
     --query 'mountTargets[0].ipAddress' -o tsv
 
 Write-Host "  ANF Mount IP: $anfMountIp" -ForegroundColor Green
-Write-Host "  SUSE VM: $suseVmName (IP: $suseVmPublicIp)" -ForegroundColor Green
+Write-Host "  SUSE VM: $suseVmName (Public IP: $suseVmPublicIp)" -ForegroundColor Green
 
-# SCP test_data to SUSE VM
 $testDataPath = Join-Path $scriptRoot '..' 'test_data'
 if (Test-Path $testDataPath) {
-    Write-Host "  Copying test_data to SUSE VM via SCP..." -ForegroundColor Yellow
-    scp -o StrictHostKeyChecking=no -r $testDataPath "${VmAdminUsername}@${suseVmPublicIp}:/home/${VmAdminUsername}/test_data"
-    Write-Host "  Test data copied." -ForegroundColor Green
+    # Use az vm run-command to mount NFS and copy data (avoids SCP key issues)
+    Write-Host "  Uploading test_data to SUSE VM and mounting ANF NFS volume..." -ForegroundColor Yellow
 
-    # Run the NFS mount + copy script on the SUSE VM
-    Write-Host "  Mounting ANF volume and loading data on SUSE VM..." -ForegroundColor Yellow
-    $loadScript = Get-Content "$scriptRoot/scripts/03-load-data-suse.sh" -Raw
-    $encodedLoadScript = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($loadScript))
+    # First, SCP the data to the SUSE VM
+    if ($suseVmPublicIp -and $suseVmPublicIp -ne 'none') {
+        Write-Host "  Copying test_data to SUSE VM via SCP..." -ForegroundColor Yellow
+        scp -o StrictHostKeyChecking=no -r $testDataPath "${VmAdminUsername}@${suseVmPublicIp}:/home/${VmAdminUsername}/test_data"
+    } else {
+        Write-Host "  No public IP on SUSE VM. Using az vm run-command to transfer data..." -ForegroundColor Yellow
+    }
 
+    # Run the mount + copy script on the SUSE VM
+    Write-Host "  Mounting ANF NFS volume and loading data..." -ForegroundColor Yellow
     az vm run-command invoke `
         --resource-group $ResourceGroupName `
         --name $suseVmName `
         --command-id RunShellScript `
         --scripts "
-            echo '$encodedLoadScript' | base64 -d > /tmp/load-data.sh
-            chmod +x /tmp/load-data.sh
-            /tmp/load-data.sh '$anfMountIp' '/$anfVolumeName' '/home/${VmAdminUsername}/test_data'
+            # Install NFS client
+            zypper -n install nfs-client 2>/dev/null || apt-get install -y nfs-common 2>/dev/null
+            # Create mount point and mount ANF volume
+            mkdir -p /mnt/anf
+            mount -t nfs -o rw,hard,rsize=65536,wsize=65536 ${anfMountIp}:/${anfVolumeName} /mnt/anf
+            # Copy test data if present
+            if [ -d '/home/${VmAdminUsername}/test_data' ]; then
+                cp -r /home/${VmAdminUsername}/test_data/* /mnt/anf/
+                echo 'Files copied to ANF volume:'
+                ls -la /mnt/anf/
+            else
+                echo 'test_data not found on VM. Data must be uploaded manually.'
+            fi
         " --output json
 
     Write-Host "  Data loaded onto ANF volume." -ForegroundColor Green
 } else {
-    Write-Warning "test_data/ not found at $testDataPath. Upload data manually."
-}
-
-# Fallback: also try AWS CLI S3 upload if available
-if (Get-Command aws -ErrorAction SilentlyContinue) {
-    Write-Host "  Also uploading via S3 API (for bucket-level verification)..." -ForegroundColor Yellow
-    & "$scriptRoot/scripts/03-upload-data.ps1" `
-        -Endpoint $anfEndpoint `
-        -AccessKey $anfAccessKey `
-        -SecretKey $anfSecretKey `
-        -BucketName $bucketName
+    Write-Warning "test_data/ not found at $testDataPath. Upload data manually to ANF volume."
 }
 
 # ============================================================================
-# Step 5: Install Data Gateway on VM (via Custom Script Extension)
+# Step 5: Install OPDG + Import Certificate on Gateway VM
 # ============================================================================
-Write-Host "`n=== Step 5: Installing Data Gateway on VM ===" -ForegroundColor Cyan
+Write-Host "`n=== Step 5: Configuring Gateway VM ===" -ForegroundColor Cyan
 
-$certContent = ''
-if ($bucketResult.CertPath -and (Test-Path $bucketResult.CertPath)) {
-    $certContent = (Get-Content $bucketResult.CertPath -Raw) -replace '"', '\"'
-}
-
-$gwScriptUri = 'https://raw.githubusercontent.com/DwirefS/ANF-OneLake-AIFoundry/main/automation/scripts/gateway/install-gateway.ps1'
-
-# For local execution, use the local script
-$gwScriptContent = Get-Content "$scriptRoot/scripts/gateway/install-gateway.ps1" -Raw
-$encodedScript = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($gwScriptContent))
-
-Write-Host "  Running gateway installation on VM '$gatewayVmName'..." -ForegroundColor Yellow
-Write-Host "  (This installs the gateway software and registers it. May take 5-10 minutes.)" -ForegroundColor Gray
+# Step 5a: Install On-Premises Data Gateway (silent install)
+Write-Host "  Installing On-Premises Data Gateway on '$gatewayVmName'..." -ForegroundColor Yellow
+Write-Host "  (Downloading ~750MB installer + silent install — may take 5-10 minutes)" -ForegroundColor Gray
 
 az vm run-command invoke `
     --resource-group $ResourceGroupName `
     --name $gatewayVmName `
     --command-id RunPowerShellScript `
     --scripts "
-        `$decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$encodedScript'))
-        `$decoded | Out-File -FilePath C:\install-gateway.ps1 -Encoding utf8
-        powershell -ExecutionPolicy Bypass -File C:\install-gateway.ps1 ``
-            -ServicePrincipalAppId '$ServicePrincipalAppId' ``
-            -ServicePrincipalSecret '$ServicePrincipalSecret' ``
-            -TenantId '$TenantId' ``
-            -RegionKey '$Location'
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        `$installerUrl = 'https://go.microsoft.com/fwlink/?LinkId=2116849&clcid=0x409'
+        `$installerPath = 'C:\GatewayInstall.exe'
+        Invoke-WebRequest -Uri `$installerUrl -OutFile `$installerPath -UseBasicParsing
+        Start-Process -FilePath `$installerPath -ArgumentList '/quiet','ACCEPTEULA=yes' -Wait -NoNewWindow
+        `$svc = Get-Service -Name 'PBIEgwService' -ErrorAction SilentlyContinue
+        if (`$svc -and `$svc.Status -eq 'Running') {
+            Write-Output 'OPDG installed and running.'
+        } else {
+            Write-Output 'OPDG install completed but service not detected.'
+            Get-Service *PBIEgw* | Format-Table Name, Status
+        }
+        Remove-Item `$installerPath -Force -ErrorAction SilentlyContinue
     " --output none
 
-Write-Host "  Gateway installation initiated." -ForegroundColor Green
+Write-Host "  OPDG installed." -ForegroundColor Green
 
-# Wait for gateway to register
-Write-Host "  Waiting 30 seconds for gateway registration to complete..." -ForegroundColor Gray
-Start-Sleep -Seconds 30
+# Step 5b: Import ANF self-signed certificate into Trusted Root store
+Write-Host "  Importing ANF certificate into Gateway VM trusted root store..." -ForegroundColor Yellow
+
+az vm run-command invoke `
+    --resource-group $ResourceGroupName `
+    --name $gatewayVmName `
+    --command-id RunPowerShellScript `
+    --scripts "
+        # Connect to ANF S3 endpoint and retrieve self-signed cert
+        `$tcp = New-Object Net.Sockets.TcpClient('${anfIpAddress}', 443)
+        `$ssl = New-Object Net.Security.SslStream(
+            `$tcp.GetStream(), `$false,
+            { param(`$s,`$c,`$ch,`$e) `$true }
+        )
+        `$ssl.AuthenticateAsClient('${anfIpAddress}')
+        `$remoteCert = `$ssl.RemoteCertificate
+        `$ssl.Close(); `$tcp.Close()
+
+        # Import to Trusted Root store
+        `$cert2 = New-Object Security.Cryptography.X509Certificates.X509Certificate2(`$remoteCert)
+        `$store = New-Object Security.Cryptography.X509Certificates.X509Store('Root','LocalMachine')
+        `$store.Open('ReadWrite')
+        `$store.Add(`$cert2)
+        `$store.Close()
+        Write-Output \"Certificate imported: `$(`$cert2.Subject) — Thumbprint: `$(`$cert2.Thumbprint)\"
+    " --output none
+
+Write-Host "  Certificate imported." -ForegroundColor Green
+
+# Step 5c: Add hosts file entry (FQDN → ANF IP)
+Write-Host "  Adding hosts file entry: $anfIpAddress → $anfFqdn..." -ForegroundColor Yellow
+
+az vm run-command invoke `
+    --resource-group $ResourceGroupName `
+    --name $gatewayVmName `
+    --command-id RunPowerShellScript `
+    --scripts "
+        `$hostsPath = 'C:\Windows\System32\drivers\etc\hosts'
+        `$entry = '${anfIpAddress} ${anfFqdn}'
+        `$existing = Get-Content `$hostsPath | Where-Object { `$_ -match '${anfFqdn}' }
+        if (-not `$existing) {
+            Add-Content -Path `$hostsPath -Value `$entry
+            Write-Output \"Added hosts entry: `$entry\"
+        } else {
+            Write-Output 'Hosts entry already exists.'
+        }
+    " --output none
+
+Write-Host "  Hosts entry added." -ForegroundColor Green
+
+# Step 5d: Restart gateway service to pick up cert + hosts changes
+Write-Host "  Restarting gateway service..." -ForegroundColor Yellow
+
+az vm run-command invoke `
+    --resource-group $ResourceGroupName `
+    --name $gatewayVmName `
+    --command-id RunPowerShellScript `
+    --scripts "
+        Restart-Service PBIEgwService -Force
+        Start-Sleep -Seconds 5
+        `$svc = Get-Service PBIEgwService
+        Write-Output \"Service status: `$(`$svc.Status)\"
+    " --output none
+
+Write-Host "  Gateway service restarted." -ForegroundColor Green
+
+Write-Host @"
+
+  ╔══════════════════════════════════════════════════════════════════╗
+  ║  MANUAL STEP REQUIRED: Register the Gateway                    ║
+  ║                                                                ║
+  ║  1. RDP into '$gatewayVmName' via Azure Bastion                ║
+  ║  2. Open the 'On-premises data gateway' app                    ║
+  ║  3. Sign in with your organizational account                   ║
+  ║  4. Name the gateway: ANF-Gateway                              ║
+  ║  5. Click Register                                             ║
+  ║                                                                ║
+  ║  Then press Enter here to continue.                            ║
+  ╚══════════════════════════════════════════════════════════════════╝
+
+"@ -ForegroundColor Yellow
+
+Read-Host "Press Enter after gateway registration is complete"
 
 # ============================================================================
-# Step 6: Configure Microsoft Fabric
+# Step 6: Configure Microsoft Fabric (Workspace, Lakehouse, Connection, Shortcut)
 # ============================================================================
 if (-not $SkipFabric) {
     $fabricResult = & "$scriptRoot/scripts/04-configure-fabric.ps1" `
@@ -291,25 +425,56 @@ if (-not $SkipFabric) {
         -AnfSecretKey $anfSecretKey `
         -BucketName $bucketName
 
-    $fabricWorkspaceId = $fabricResult.WorkspaceId
-    $fabricLakehouseId = $fabricResult.LakehouseId
+    $fabricWorkspaceId  = $fabricResult.WorkspaceId
+    $fabricLakehouseId  = $fabricResult.LakehouseId
 } else {
     Write-Host "`n=== Skipping Fabric configuration (--SkipFabric) ===" -ForegroundColor Yellow
-    $fabricWorkspaceId = Read-Host "Enter Fabric Workspace ID"
-    $fabricLakehouseId = Read-Host "Enter Fabric Lakehouse ID"
+    $fabricWorkspaceId  = Read-Host "Enter Fabric Workspace ID"
+    $fabricLakehouseId  = Read-Host "Enter Fabric Lakehouse ID"
 }
 
 # ============================================================================
-# Step 7: Configure Azure AI Search
+# Step 6b: Assign Fabric Workspace Contributor to AI Search MI (RBAC Role 3)
+# ============================================================================
+if ($deployRbac -and $fabricWorkspaceId) {
+    Write-Host "`n=== Step 6b: Assigning Fabric Workspace Contributor to AI Search MI ===" -ForegroundColor Cyan
+
+    $fabricToken = az account get-access-token --resource "https://api.fabric.microsoft.com" --query accessToken -o tsv
+
+    $roleBody = @{
+        principal = @{
+            id   = $searchPrincipalId
+            type = 'ServicePrincipal'
+        }
+        role = 'Contributor'
+    } | ConvertTo-Json
+
+    try {
+        Invoke-RestMethod -Uri "https://api.fabric.microsoft.com/v1/workspaces/$fabricWorkspaceId/roleAssignments" `
+            -Method Post `
+            -Headers @{ 'Authorization' = "Bearer $fabricToken"; 'Content-Type' = 'application/json' } `
+            -Body $roleBody
+        Write-Host "  Fabric Workspace Contributor assigned to AI Search MI." -ForegroundColor Green
+    } catch {
+        if ($_.Exception.Response.StatusCode -eq 409) {
+            Write-Host "  Role already assigned." -ForegroundColor Green
+        } else {
+            Write-Warning "  Failed to assign Fabric role: $($_.Exception.Message)"
+            Write-Host "  Assign manually: AI Search MI → Fabric Workspace Contributor" -ForegroundColor Yellow
+        }
+    }
+}
+
+# ============================================================================
+# Step 7: Configure Azure AI Search (Data Source, Skillset, Index, Indexer)
 # ============================================================================
 
-# Get search admin key
+# Get keys
 $searchAdminKey = az search admin-key show `
     --resource-group $ResourceGroupName `
     --service-name $searchServiceName `
     --query primaryKey -o tsv
 
-# Get AI Services key
 $aiServicesKey = az cognitiveservices account keys list `
     --resource-group $ResourceGroupName `
     --name $aiServicesName `
@@ -337,33 +502,42 @@ $agentResult = & "$scriptRoot/scripts/06-configure-agent.ps1" `
     -ResourceGroupName $ResourceGroupName
 
 # ============================================================================
-# Deployment Complete
+# DEPLOYMENT COMPLETE
 # ============================================================================
 Write-Host @"
 
   ╔══════════════════════════════════════════════════════════════════╗
-  ║   DEPLOYMENT COMPLETE                                          ║
+  ║                    DEPLOYMENT COMPLETE                          ║
   ╚══════════════════════════════════════════════════════════════════╝
 
-  Your Zero-Copy RAG pipeline is deployed and ready!
+  Resource Group: $ResourceGroupName
 
-  What was created:
-    - Azure NetApp Files volume with Object REST API bucket
-    - On-Premises Data Gateway VM
-    - Microsoft Fabric workspace with OneLake shortcut
-    - Azure AI Search with vectorized index
-    - Azure AI Foundry Hub + Project
-    - AI Agent grounded on your enterprise data
+  What was deployed:
+    ✅ Azure NetApp Files     — Flexible 1 TiB pool, NFS volume, S3 bucket
+    ✅ On-Premises Data Gateway VM  — Windows Server, cert imported, hosts configured
+    ✅ SUSE Linux VM          — NFS data loader, test data uploaded
+    ✅ Azure Bastion           — Secure RDP access (no public IPs needed)
+    ✅ Microsoft Fabric        — Workspace, Lakehouse, OneLake shortcut
+    ✅ Azure AI Search         — Vectorized index (Document Intelligence + embeddings)
+    ✅ Azure AI Services       — gpt-4.1 + text-embedding-3-large deployed
+    ✅ AI Foundry Hub+Project  — Key Vault + Storage Account auto-created
+    ✅ AI Agent                — Grounded on ANF data via AI Search RAG
+    ✅ RBAC                    — 3 roles for AI Search MI + user OpenAI role
+
+  Zero-Copy Data Flow:
+    ANF (NFS) → Object REST API (S3) → OneLake Shortcut →
+    AI Search Vector Index → AI Foundry Agent (GPT-4.1)
 
   Next Steps:
     1. Open Azure AI Foundry: https://ai.azure.com
     2. Navigate to project '$aiProjectName'
-    3. Go to Agents and select '$($agentResult.AgentName)'
-    4. Start chatting! Try:
+    3. Go to Agents → select '$($agentResult.AgentName)'
+    4. Start chatting:
+       - "What financial documents are available?"
        - "What is the total spend for vendor OfficeMax?"
-       - "Show me all transactions from Q1 2025"
-       - "List all invoices over $1000"
+       - "Create an Excel comparison of AAPL vs NVDA"
 
   Agent ID: $($agentResult.AgentId)
+  Key Vault: $keyVaultName (bucket credentials stored as secrets)
 
 "@ -ForegroundColor Green

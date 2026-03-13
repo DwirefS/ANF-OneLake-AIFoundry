@@ -60,7 +60,8 @@ $agentBody = @{
             type            = 'azure_ai_search'
             azure_ai_search = @{
                 index_name   = $IndexName
-                query_type   = 'semantic'
+                # hybrid = vector + keyword search (lab_guide Section 11B.2)
+                query_type   = 'hybrid'
                 top_k        = 5
             }
         }

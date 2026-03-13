@@ -10,7 +10,9 @@ param(
     [Parameter(Mandatory)][string]$LakehouseId,
     [Parameter(Mandatory)][string]$AiServicesEndpoint,
     [Parameter(Mandatory)][string]$AiServicesKey,
-    [string]$ShortcutName = 'anf_shortcut',
+    # The shortcut path must include 'Files/' prefix for the OneLake indexer
+    # to correctly locate data inside the Lakehouse (lab_guide Section 9.2)
+    [string]$ShortcutPath = 'Files/anf_shortcut',
     [string]$IndexName = 'rag-workshop-index',
     [string]$ConfigsPath
 )
@@ -41,7 +43,7 @@ $datasourceBody = @{
     }
     container   = @{
         name  = $LakehouseId
-        query = $ShortcutName
+        query = $ShortcutPath
     }
 } | ConvertTo-Json -Depth 10
 
