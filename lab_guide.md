@@ -782,7 +782,7 @@ The AI Search managed identity needs **three roles** for the multimodal RAG pipe
 
 The multimodal indexer writes extracted images (from Excel charts, PDF figures, etc.) to a storage account.
 
-1. Go to your **Storage Account** (the Foundry Hub auto-creates one, or use an existing one).
+1. Go to your **Storage Account** (the Foundry Hub auto-creates one in Section 10.4 — if you haven't created the hub yet, complete Section 10.4 first, then return here).
 2. Click **Access Control (IAM)** → **+ Add** → **Add role assignment**.
 3. Search for **Storage Blob Data Contributor**.
 4. Select it → **Next** → **Managed Identity** → **+ Select members**.
@@ -1697,7 +1697,7 @@ All six pillars are operational. The data never left Azure NetApp Files — it r
 
 **Problem**: Gateway VM cannot reach ANF S3 endpoint.
 
-* **Solution**: Ensure the VM is in the same VNet as ANF. Verify the hosts file entry: `10.0.2.4 anf-workshop` (use your actual ANF IP and FQDN).
+* **Solution**: Ensure the VM is in the same VNet as ANF. Verify the hosts file entry: `10.0.1.4 anf-workshop` (use your actual ANF volume IP — found on the volume's Overview blade under "Mount path").
 
 **Problem**: "Data gateway dropdown empty" or "Manage connections and gateways not available."
 
@@ -1709,8 +1709,8 @@ All six pillars are operational. The data never left Azure NetApp Files — it r
 
 * **Solution**:
   1. Verify the On-Premises Data Gateway is **Online** (check the gateway configurator on the VM).
-  2. Verify the AI Search service managed identity has **Contributor** role on the Fabric workspace (Step 8.3).
-  3. Check the connection credentials (Access Key, Secret Key) are correct.
+  2. Verify the AI Search service managed identity has **Fabric Workspace Contributor** role (Step 8.3, Role 3).
+  3. Check the S3 connection credentials (Access Key, Secret Key) are correct (Step 3.7).
 
 **Problem**: Shortcut creation fails with "Cannot connect to gateway."
 
