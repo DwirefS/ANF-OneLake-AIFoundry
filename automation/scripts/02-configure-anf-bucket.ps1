@@ -15,7 +15,10 @@ param(
     # Original: userId = 0, groupId = 0
     [int]$NfsUserId = 1000,
     [int]$NfsGroupId = 1000,
-    [int]$KeyPairExpiryDays = 365
+    [int]$KeyPairExpiryDays = 365,
+    # FQDN used in certificate CN, hosts file, and S3 endpoint URL.
+    # Must match across cert generation, Gateway VM hosts file, and Fabric connection.
+    [string]$Fqdn = 'anf-workshop'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,7 +43,7 @@ if (-not $CertificatePath -or -not (Test-Path $CertificatePath)) {
         -keyout $keyPath `
         -out $CertificatePath `
         -days 365 -nodes `
-        -subj "/CN=anf-workshop" -keyform PEM 2>$null
+        -subj "/CN=$Fqdn" -keyform PEM 2>$null
 
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Failed to generate certificate. Ensure openssl is installed."
@@ -162,17 +165,17 @@ $endpoint = "https://$($bucketStatus.properties.server.ipAddress)"
 
 Write-Host "  Credentials generated successfully." -ForegroundColor Green
 Write-Host "  Endpoint: $endpoint" -ForegroundColor Gray
-Write-Host "  Access Key: $accessKey" -ForegroundColor Gray
+Write-Host "  Access Key: $($accessKey.Substring(0,4))****" -ForegroundColor Gray
 
 # --- Return values for downstream scripts ---
 $result = @{
     BucketName  = $BucketName
-    Endpoint    = "https://anf-workshop"
+    Endpoint    = "https://$Fqdn"
     AccessKey   = $accessKey
     SecretKey   = $secretKey
     CertPath    = $CertificatePath
     IpAddress   = $bucketStatus.properties.server.ipAddress
-    Fqdn        = 'anf-workshop'   # Must match cert CN — used for hosts file on Gateway VM
+    Fqdn        = $Fqdn   # Must match cert CN — used for hosts file on Gateway VM
 }
 
 return $result

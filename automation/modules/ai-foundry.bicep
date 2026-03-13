@@ -130,4 +130,5 @@ output aiHubId string = aiHub.id
 output aiProjectName string = aiProject.name
 output aiProjectId string = aiProject.id
 output storageAccountName string = storageAccount.name
+output storageAccountId string = storageAccount.id
 output keyVaultName string = keyVault.name

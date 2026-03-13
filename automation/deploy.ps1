@@ -157,6 +157,25 @@ if (-not $SkipInfrastructure) {
 
     Write-Host "  Infrastructure deployed successfully." -ForegroundColor Green
 
+    # --- Validate critical Bicep outputs (Audit #8) ---
+    # Null outputs from Bicep cascade as silent failures into all downstream scripts.
+    # Fail fast here with clear messaging rather than debugging cryptic REST errors later.
+    $requiredOutputs = @(
+        'netappAccountName', 'anfVolumeName', 'anfCapacityPoolName',
+        'gatewayVmName', 'searchServiceName', 'searchServiceEndpoint',
+        'aiServicesName', 'aiServicesEndpoint', 'aiHubName', 'aiProjectName'
+    )
+    $missingOutputs = @()
+    foreach ($key in $requiredOutputs) {
+        if (-not $deployment.$key -or -not $deployment.$key.value) {
+            $missingOutputs += $key
+        }
+    }
+    if ($missingOutputs.Count -gt 0) {
+        Write-Error "Bicep deployment succeeded but missing critical outputs: $($missingOutputs -join ', '). Check that all modules deployed correctly."
+        exit 1
+    }
+
     # Extract outputs
     $netappAccountName  = $deployment.netappAccountName.value
     $anfVolumeName      = $deployment.anfVolumeName.value
@@ -495,11 +514,13 @@ $indexName = $searchResult.IndexName
 # ============================================================================
 $agentResult = & "$scriptRoot/scripts/06-configure-agent.ps1" `
     -AiServicesName $aiServicesName `
+    -AiServicesEndpoint $aiServicesEndpoint `
     -ProjectName $aiProjectName `
     -IndexName $indexName `
     -SearchServiceName $searchServiceName `
     -SubscriptionId $SubscriptionId `
-    -ResourceGroupName $ResourceGroupName
+    -ResourceGroupName $ResourceGroupName `
+    -HubName $aiHubName
 
 # ============================================================================
 # DEPLOYMENT COMPLETE

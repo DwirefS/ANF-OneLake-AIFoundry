@@ -110,6 +110,10 @@ resource bastion 'Microsoft.Network/bastionHosts@2024-05-01' = if (deployBastion
   sku: {
     name: 'Basic'
   }
+  // FIXED (Audit #7): Bastion depends on networking module for AzureBastionSubnet
+  dependsOn: [
+    networking
+  ]
   properties: {
     ipConfigurations: [
       {
@@ -160,11 +164,22 @@ module aiFoundry 'modules/ai-foundry.bicep' = {
 
 // ---- RBAC: AI Search Managed Identity Roles (3 roles for multimodal RAG) ----
 // These are the three roles validated in DtestAI (lab_guide Section 8.3)
+// SECURITY (Audit #3): Roles are scoped to specific resources, not resourceGroup().
 
-// Role 1: Cognitive Services OpenAI User → on AI Services resource (for embeddings + image verbalization)
+// Reference the existing AI Services resource for scoped RBAC
+resource aiServicesRef 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = {
+  name: aiServices.outputs.aiServicesName
+}
+
+// Reference the existing Storage Account for scoped RBAC
+resource storageAccountRef 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
+  name: aiFoundry.outputs.storageAccountName
+}
+
+// Role 1: Cognitive Services OpenAI User → scoped to AI Services resource (for embeddings + image verbalization)
 resource searchCogServicesRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployRbac) {
   name: guid(aiServices.outputs.aiServicesId, aiSearch.outputs.searchServicePrincipalId, '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
-  scope: resourceGroup()
+  scope: aiServicesRef
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
     principalId: aiSearch.outputs.searchServicePrincipalId
@@ -172,10 +187,10 @@ resource searchCogServicesRole 'Microsoft.Authorization/roleAssignments@2022-04-
   }
 }
 
-// Role 2: Storage Blob Data Contributor → on Storage Account (for multimodal image extraction output)
+// Role 2: Storage Blob Data Contributor → scoped to Storage Account (for multimodal image extraction output)
 resource searchStorageBlobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployRbac) {
-  name: guid(aiFoundry.outputs.storageAccountName, aiSearch.outputs.searchServicePrincipalId, 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
-  scope: resourceGroup()
+  name: guid(aiFoundry.outputs.storageAccountId, aiSearch.outputs.searchServicePrincipalId, 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+  scope: storageAccountRef
   properties: {
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
     principalId: aiSearch.outputs.searchServicePrincipalId

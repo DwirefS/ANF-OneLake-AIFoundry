@@ -29,9 +29,14 @@ $tokenBody = @{
     scope         = 'https://api.fabric.microsoft.com/.default'
 }
 
-$tokenResponse = Invoke-RestMethod -Uri "https://login.microsoftonline.com/$TenantId/oauth2/v2.0/token" `
-    -Method Post -Body $tokenBody -ContentType 'application/x-www-form-urlencoded'
-$fabricToken = $tokenResponse.access_token
+try {
+    $tokenResponse = Invoke-RestMethod -Uri "https://login.microsoftonline.com/$TenantId/oauth2/v2.0/token" `
+        -Method Post -Body $tokenBody -ContentType 'application/x-www-form-urlencoded'
+    $fabricToken = $tokenResponse.access_token
+} catch {
+    Write-Error "Failed to acquire Fabric access token. Verify Service Principal credentials and tenant ID: $($_.Exception.Message)"
+    throw
+}
 
 $fabricHeaders = @{
     'Authorization' = "Bearer $fabricToken"
@@ -98,8 +103,13 @@ try {
 
 # --- Step 4.3: Read the gateway cluster ID ---
 Write-Host "  Discovering gateway..." -ForegroundColor Yellow
-$gateways = Invoke-RestMethod -Uri "$fabricBaseUrl/gateways" -Headers $fabricHeaders
-$gatewayId = $gateways.value[0].id
+try {
+    $gateways = Invoke-RestMethod -Uri "$fabricBaseUrl/gateways" -Headers $fabricHeaders
+    $gatewayId = $gateways.value[0].id
+} catch {
+    Write-Error "Failed to discover gateways: $($_.Exception.Message)"
+    throw
+}
 
 if (-not $gatewayId) {
     Write-Error "No on-premises data gateway found. Ensure the gateway is installed and registered."
@@ -111,9 +121,14 @@ Write-Host "  Found gateway: $gatewayId" -ForegroundColor Green
 Write-Host "  Creating S3-compatible connection..." -ForegroundColor Yellow
 
 # Discover connection type
-$connectionTypes = Invoke-RestMethod -Uri "$fabricBaseUrl/connections/supportedConnectionTypes?gatewayId=$gatewayId" `
-    -Headers $fabricHeaders
-$s3Type = ($connectionTypes.value | Where-Object { $_.type -match 'S3Compatible|AmazonS3Compatible' }).type
+try {
+    $connectionTypes = Invoke-RestMethod -Uri "$fabricBaseUrl/connections/supportedConnectionTypes?gatewayId=$gatewayId" `
+        -Headers $fabricHeaders
+    $s3Type = ($connectionTypes.value | Where-Object { $_.type -match 'S3Compatible|AmazonS3Compatible' }).type
+} catch {
+    Write-Warning "Could not discover connection types: $($_.Exception.Message). Using fallback."
+    $s3Type = $null
+}
 
 if (-not $s3Type) {
     $s3Type = 'AmazonS3Compatible'  # Fallback to known type
@@ -140,10 +155,16 @@ $connectionBody = @{
     privacyLevel = 'Organizational'
 } | ConvertTo-Json -Depth 10
 
-$connection = Invoke-RestMethod -Uri "$fabricBaseUrl/connections" `
-    -Method Post -Headers $fabricHeaders -Body $connectionBody
-$connectionId = $connection.id
-Write-Host "  Connection created: $connectionId" -ForegroundColor Green
+try {
+    $connection = Invoke-RestMethod -Uri "$fabricBaseUrl/connections" `
+        -Method Post -Headers $fabricHeaders -Body $connectionBody
+    $connectionId = $connection.id
+    Write-Host "  Connection created: $connectionId" -ForegroundColor Green
+} catch {
+    Write-Error "Failed to create S3-compatible connection: $($_.Exception.Message)"
+    Write-Host "  Verify gateway is registered and S3 connector is available." -ForegroundColor Yellow
+    throw
+}
 
 # --- Step 4.5: Create OneLake Shortcut ---
 Write-Host "  Creating OneLake shortcut '$ShortcutName'..." -ForegroundColor Yellow
@@ -161,9 +182,18 @@ $shortcutBody = @{
     }
 } | ConvertTo-Json -Depth 10
 
-$shortcut = Invoke-RestMethod -Uri "$fabricBaseUrl/workspaces/$workspaceId/items/$lakehouseId/shortcuts" `
-    -Method Post -Headers $fabricHeaders -Body $shortcutBody
-Write-Host "  Shortcut created successfully." -ForegroundColor Green
+try {
+    $shortcut = Invoke-RestMethod -Uri "$fabricBaseUrl/workspaces/$workspaceId/items/$lakehouseId/shortcuts" `
+        -Method Post -Headers $fabricHeaders -Body $shortcutBody
+    Write-Host "  Shortcut created successfully." -ForegroundColor Green
+} catch {
+    if ($_.Exception.Response.StatusCode -eq 409) {
+        Write-Host "  Shortcut '$ShortcutName' already exists." -ForegroundColor Green
+    } else {
+        Write-Error "Failed to create OneLake shortcut: $($_.Exception.Message)"
+        throw
+    }
+}
 
 # --- Return values for downstream scripts ---
 $result = @{

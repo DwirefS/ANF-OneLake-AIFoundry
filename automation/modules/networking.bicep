@@ -26,13 +26,17 @@ param deployBastion bool = true
 param bastionSubnetPrefix string = '10.0.2.0/26'
 
 // --- Network Security Group for Gateway VM ---
+// SECURITY: Rules are locked down per best practices for public repos.
+// RDP: restricted to AzureBastionSubnet only (no direct internet RDP).
+// SSH: restricted to VNet only (for SCP from SUSE VM to ANF).
+// HTTPS: restricted to VNet only (for ANF Object REST API calls within VNet).
 resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
   name: '${prefix}-gateway-nsg'
   location: location
   properties: {
     securityRules: [
       {
-        name: 'AllowRDP'
+        name: 'AllowRDP-FromBastion'
         properties: {
           priority: 1000
           direction: 'Inbound'
@@ -40,12 +44,12 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           protocol: 'Tcp'
           sourcePortRange: '*'
           destinationPortRange: '3389'
-          sourceAddressPrefix: '*'
+          sourceAddressPrefix: bastionSubnetPrefix  // Only Bastion can RDP
           destinationAddressPrefix: '*'
         }
       }
       {
-        name: 'AllowHTTPS'
+        name: 'AllowHTTPS-FromVNet'
         properties: {
           priority: 1010
           direction: 'Inbound'
@@ -53,12 +57,12 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           protocol: 'Tcp'
           sourcePortRange: '*'
           destinationPortRange: '443'
-          sourceAddressPrefix: '*'
+          sourceAddressPrefix: 'VirtualNetwork'
           destinationAddressPrefix: '*'
         }
       }
       {
-        name: 'AllowSSH'
+        name: 'AllowSSH-FromVNet'
         properties: {
           priority: 1020
           direction: 'Inbound'
@@ -66,6 +70,19 @@ resource nsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
           protocol: 'Tcp'
           sourcePortRange: '*'
           destinationPortRange: '22'
+          sourceAddressPrefix: 'VirtualNetwork'
+          destinationAddressPrefix: '*'
+        }
+      }
+      {
+        name: 'DenyAllInbound'
+        properties: {
+          priority: 4096
+          direction: 'Inbound'
+          access: 'Deny'
+          protocol: '*'
+          sourcePortRange: '*'
+          destinationPortRange: '*'
           sourceAddressPrefix: '*'
           destinationAddressPrefix: '*'
         }

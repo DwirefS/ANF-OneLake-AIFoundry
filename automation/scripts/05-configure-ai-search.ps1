@@ -47,9 +47,14 @@ $datasourceBody = @{
     }
 } | ConvertTo-Json -Depth 10
 
-Invoke-RestMethod -Uri "$SearchServiceEndpoint/datasources/onelake-datasource?api-version=$apiVersion" `
-    -Method Put -Headers $searchHeaders -Body $datasourceBody
-Write-Host "  Data source created." -ForegroundColor Green
+try {
+    Invoke-RestMethod -Uri "$SearchServiceEndpoint/datasources/onelake-datasource?api-version=$apiVersion" `
+        -Method Put -Headers $searchHeaders -Body $datasourceBody
+    Write-Host "  Data source created." -ForegroundColor Green
+} catch {
+    Write-Error "Failed to create data source: $($_.Exception.Message)"
+    throw
+}
 
 # --- Step 5.2: Create Skillset (Document Intelligence + Vectorization) ---
 Write-Host "  Creating skillset with Document Intelligence + vectorization..." -ForegroundColor Yellow
@@ -134,9 +139,14 @@ $skillsetBody = @{
     }
 } | ConvertTo-Json -Depth 20
 
-Invoke-RestMethod -Uri "$SearchServiceEndpoint/skillsets/rag-workshop-skillset?api-version=$apiVersion" `
-    -Method Put -Headers $searchHeaders -Body $skillsetBody
-Write-Host "  Skillset created." -ForegroundColor Green
+try {
+    Invoke-RestMethod -Uri "$SearchServiceEndpoint/skillsets/rag-workshop-skillset?api-version=$apiVersion" `
+        -Method Put -Headers $searchHeaders -Body $skillsetBody
+    Write-Host "  Skillset created." -ForegroundColor Green
+} catch {
+    Write-Error "Failed to create skillset: $($_.Exception.Message)"
+    throw
+}
 
 # --- Step 5.3: Create Index ---
 Write-Host "  Creating search index '$IndexName'..." -ForegroundColor Yellow
@@ -144,9 +154,14 @@ Write-Host "  Creating search index '$IndexName'..." -ForegroundColor Yellow
 $indexConfig = Get-Content (Join-Path $ConfigsPath 'ai-search-index.json') -Raw
 $indexConfig = $indexConfig -replace '\{INDEX_NAME\}', $IndexName
 
-Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexes/$IndexName`?api-version=$apiVersion" `
-    -Method Put -Headers $searchHeaders -Body $indexConfig
-Write-Host "  Index created." -ForegroundColor Green
+try {
+    Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexes/$IndexName`?api-version=$apiVersion" `
+        -Method Put -Headers $searchHeaders -Body $indexConfig
+    Write-Host "  Index created." -ForegroundColor Green
+} catch {
+    Write-Error "Failed to create index: $($_.Exception.Message)"
+    throw
+}
 
 # --- Step 5.4: Create Indexer ---
 Write-Host "  Creating indexer..." -ForegroundColor Yellow
@@ -174,14 +189,23 @@ $indexerBody = @{
     )
 } | ConvertTo-Json -Depth 10
 
-Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexers/rag-workshop-indexer?api-version=$apiVersion" `
-    -Method Put -Headers $searchHeaders -Body $indexerBody
-Write-Host "  Indexer created." -ForegroundColor Green
+try {
+    Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexers/rag-workshop-indexer?api-version=$apiVersion" `
+        -Method Put -Headers $searchHeaders -Body $indexerBody
+    Write-Host "  Indexer created." -ForegroundColor Green
+} catch {
+    Write-Error "Failed to create indexer: $($_.Exception.Message)"
+    throw
+}
 
 # --- Step 5.5: Run the indexer ---
 Write-Host "  Running indexer..." -ForegroundColor Yellow
-Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexers/rag-workshop-indexer/run?api-version=$apiVersion" `
-    -Method Post -Headers $searchHeaders
+try {
+    Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexers/rag-workshop-indexer/run?api-version=$apiVersion" `
+        -Method Post -Headers $searchHeaders
+} catch {
+    Write-Warning "Failed to trigger indexer run: $($_.Exception.Message). Indexer may run on schedule."
+}
 
 # --- Wait for indexer to complete ---
 Write-Host "  Waiting for indexer to complete..." -ForegroundColor Yellow
