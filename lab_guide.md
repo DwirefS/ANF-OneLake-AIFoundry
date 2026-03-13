@@ -743,7 +743,38 @@ curl -s -X POST \
 
 ✅ **Verification**: The System assigned tab should show "Status: Enabled" with an Object ID displayed.
 
-### 8.3 Grant the AI Search Service Access to Your Fabric Workspace
+### 8.3 Assign RBAC Roles to the AI Search Managed Identity
+
+The AI Search managed identity needs **three roles** for the multimodal RAG pipeline to work:
+
+#### Role 1: Cognitive Services OpenAI User (for embeddings + image verbalization)
+
+1. Go to your **Azure AI Services** resource (created in Section 10.1, or create it now if not yet done).
+2. Click **Access Control (IAM)** → **+ Add** → **Add role assignment**.
+3. Search for and select **Cognitive Services OpenAI User**.
+4. Click **Next**.
+5. Select **Managed Identity** → **+ Select members**.
+6. Find your AI Search managed identity (search by name, e.g., `Workshop-AI-Search`).
+7. Click **Select** → **Review + Assign**.
+
+✅ **Verification**: The role appears in the IAM blade next to the managed identity.
+
+> ⚠️ **Why this is needed**: The multimodal indexer calls text-embedding-3-large for vectorization AND GPT-4.1 for image verbalization. Without this role, the embedding skill fails with "No access to subscription."
+
+#### Role 2: Storage Blob Data Contributor (for multimodal image extraction)
+
+The multimodal indexer writes extracted images (from Excel charts, PDF figures, etc.) to a storage account.
+
+1. Go to your **Storage Account** (the Foundry Hub auto-creates one, or use an existing one).
+2. Click **Access Control (IAM)** → **+ Add** → **Add role assignment**.
+3. Search for **Storage Blob Data Contributor**.
+4. Select it → **Next** → **Managed Identity** → **+ Select members**.
+5. Find your AI Search managed identity.
+6. Click **Select** → **Review + Assign**.
+
+✅ **Verification**: Managed identity has Storage Blob Data Contributor on the storage account.
+
+#### Role 3: Fabric Workspace Contributor (for OneLake data access)
 
 The AI Search service's managed identity must have permission to read from your Fabric Lakehouse.
 
@@ -771,8 +802,6 @@ Content-Type: application/json
 
 If successful, you'll get a 201 Created response.
 
-1. Go back to your Fabric workspace → **Manage access** → verify the service principal now appears with "Contributor" role.
-
 **Workaround B: Use Fabric Admin Portal**
 
 1. Go to [Fabric Admin Portal](https://app.fabric.microsoft.com/admin-portal).
@@ -784,6 +813,13 @@ If successful, you'll get a 201 Created response.
 Ask your Fabric tenant administrator to assign the managed identity to the workspace via PowerShell or the Admin Portal.
 
 ✅ **Verification**: Open your Fabric workspace → **Manage access** → verify the AI Search service principal appears with "Contributor" role.
+
+> 💡 **Summary of all three RBAC roles**:
+> | Role | Assigned On | Purpose |
+> |------|-------------|---------|
+> | Cognitive Services OpenAI User | AI Services resource | Embeddings + GPT-4.1 image verbalization |
+> | Storage Blob Data Contributor | Storage Account | Multimodal image extraction output |
+> | Fabric Workspace Contributor | Fabric Workspace | Read OneLake data via shortcut |
 
 ---
 
@@ -944,22 +980,73 @@ print(f'Errors: {history.get(\"errors\", [])}')
 >   -H "api-key: $SEARCH_KEY"
 > ```
 
-### 9.6 Upgrade to Multimodal Vectorized Index (Recommended)
+### 9.6 Create Multimodal Vectorized Index (Recommended)
 
-The REST API approach in Steps 9.2–9.4 creates a **basic text-only index** (no vectorization, no image extraction). For the full multimodal RAG experience with hybrid search, use the portal wizard:
+The REST API approach in Steps 9.2–9.4 creates a **basic text-only index** (no vectorization, no image extraction). For the full multimodal RAG experience with hybrid search, use the portal wizard.
+
+> ⚠️ **Prerequisites before this step**:
+> * AI Services resource with `gpt-4.1` and `text-embedding-3-large` deployed (Section 10.1–10.2)
+> * All three RBAC roles assigned to the AI Search managed identity (Section 8.3)
+> * If Section 10 isn't done yet, complete it first, then return here.
+
+#### Step 1: Launch the Wizard
 
 1. In the Azure portal, open your **AI Search** resource.
 2. Click **Import and vectorize data** (NOT "Import data" — that's the older, non-vectorized wizard).
-3. Select **OneLake** as the data source → choose your existing Lakehouse and shortcut.
-4. Configure **Vectorization**:
-   * **Kind**: **Microsoft Foundry** (⚠️ NOT "Azure OpenAI" — that option will fail!)
-   * **Select your Foundry project**: Choose your project
-   * **Select your embedding deployment**: `text-embedding-3-large`
-5. Configure **Multimodal settings**:
-   * **Verbalize images**: ✅ Checked (uses GPT-4.1 to convert charts/tables to searchable text)
-6. Click **Create** to build the vectorized index with skillset.
 
-> 💡 **Why Microsoft Foundry kind?** The "Azure OpenAI" vectorization kind requires a direct Azure OpenAI resource connection. The "Microsoft Foundry" kind connects through your Foundry project, which handles the RBAC and service chain correctly. This is a known gotcha — selecting the wrong kind is a common source of indexing failures.
+   > ⚠️ If you don't see "Import and vectorize data", check that your AI Search is Basic tier or higher.
+
+#### Step 2: Select Data Source
+
+3. **Scenario**: Select **Multimodal RAG** (if prompted).
+4. **Data source**: Select **Microsoft OneLake**.
+5. **Connect by**: **Lakehouse URL** — paste your Lakehouse URL from the Fabric browser address bar:
+   * Format: `https://msit.powerbi.fabric.microsoft.com/groups/{workspaceGuid}/lakehouses/{lakehouseGuid}`
+   * Find this by opening your Lakehouse in Fabric and copying the full URL.
+6. **Lakehouse folder**: Leave blank to index all files under `Files/`, or specify your shortcut folder path.
+7. Click **Next**.
+
+#### Step 3: Configure Vectorization
+
+8. **Skillset name**: Accept default or customize.
+9. **Vectorization**:
+   * **Kind**: **Microsoft Foundry** (⚠️ NOT "Azure OpenAI" — that option will fail! See note below.)
+   * **Select your Foundry project**: Choose your project (e.g., `Finance-RAG-Project`)
+   * **Select your embedding deployment**: `text-embedding-3-large`
+
+#### Step 4: Configure Multimodal Settings
+
+10. **Multimodal settings**:
+    * **Extract images**: ✅ Checked
+    * **Verbalize images**: ✅ Checked (uses GPT-4.1 to convert charts, diagrams, and tables into searchable text)
+    * **Image store connection**: Select your storage account (the one created by the Foundry Hub, or any storage account where the AI Search MI has Storage Blob Data Contributor role)
+11. Click **Next**.
+
+#### Step 5: Create the Index
+
+12. **Index name**: Accept default or customize (e.g., `anf-multimodal-rag-index`).
+13. **Index fields**: The wizard auto-creates fields for content, metadata, vector embeddings, image descriptions, etc.
+14. Click **Create**.
+
+⏳ **Wait for indexing**: The indexer runs automatically after creation. For 10–20 documents, expect 5–15 minutes. Check progress via AI Search → Indexers → your indexer → Execution history.
+
+✅ **Verification**:
+* Indexer status: **Success**
+* Documents succeeded: > 0 (matches file count in your shortcut)
+* Errors: 0
+
+⚠️ **If the indexer fails**:
+1. **Check RBAC roles**: Verify the AI Search managed identity has all three roles from Section 8.3.
+2. **Transient OneLake errors**: "The operation was canceled" errors on the first/second runs are OneLake warm-up delays. Wait 2–3 minutes and retry.
+3. **Always RESET the indexer** after a failed run before retrying: open the indexer → Click **Reset** → then **Run**. Without a reset, the change-tracking cache skips already-processed documents.
+
+> 💡 **Why Microsoft Foundry kind?** The "Azure OpenAI" vectorization kind requires a direct Azure OpenAI resource connection. The "Microsoft Foundry" kind connects through your Foundry project, which handles the RBAC and service chain correctly. This is a known gotcha — selecting the wrong kind is the most common cause of indexing failures.
+
+> 💡 **What the wizard creates behind the scenes**: A 3-skill pipeline:
+> 1. **Document Intelligence Layout** — extracts structured content (tables, headings, key-value pairs) as Markdown
+> 2. **Text Splitter** — chunks into ~2000 character pages with 500 char overlap
+> 3. **Embedding** — generates 3072-dim vectors using text-embedding-3-large
+> Plus image extraction + GPT-4.1 verbalization for charts and figures.
 
 ---
 
@@ -1028,6 +1115,8 @@ This step allows you to call the deployed models from agents.
 4. Click **Create hub**.
 
 ⏳ **Wait for hub creation**: This may take 2–5 minutes.
+
+> 💡 **What the hub auto-creates**: The Foundry Hub wizard automatically provisions a **Storage Account** and an **Azure Key Vault** as dependencies. You don't need to create these manually. The Key Vault stores connection strings and secrets for the hub. The Storage Account is used by Code Interpreter and for multimodal image extraction output. Note the Storage Account name — you'll need it for the AI Search Storage Blob Data Contributor role assignment in Section 8.3 (Role 2) if not yet done.
 
 ### 10.5 Create a Foundry Project
 
