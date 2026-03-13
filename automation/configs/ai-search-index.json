@@ -53,7 +53,7 @@
       "type": "Collection(Edm.Single)",
       "searchable": true,
       "retrievable": false,
-      "dimensions": 1536,
+      "dimensions": 3072,
       "vectorSearchProfile": "vector-profile"
     }
   ],

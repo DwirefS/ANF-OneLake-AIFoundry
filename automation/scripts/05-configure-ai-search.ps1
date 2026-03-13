@@ -94,12 +94,12 @@ $skillsetBody = @{
         @{
             '@odata.type' = '#Microsoft.Skills.Text.AzureOpenAIEmbeddingSkill'
             name          = 'embedding'
-            description   = 'Generate 1536-dimensional embeddings for each chunk'
+            description   = 'Generate 3072-dimensional embeddings for each chunk'
             context       = '/document/extractedContent/*/chunks/*'
-            modelName     = 'text-embedding-3-small'
+            modelName     = 'text-embedding-3-large'
             resourceUri   = $AiServicesEndpoint
             apiKey        = $AiServicesKey
-            deploymentId  = 'text-embedding-3-small'
+            deploymentId  = 'text-embedding-3-large'
             inputs        = @(
                 @{ name = 'text'; source = '/document/extractedContent/*/chunks/*' }
             )

@@ -7,7 +7,7 @@ targetScope = 'resourceGroup'
 
 // ---- Parameters ----
 
-@description('Azure region for all resources. Must support GPT-4o (e.g., eastus2, swedencentral, westus3)')
+@description('Azure region for all resources. Must support GPT-4.1 (e.g., eastus2, swedencentral, westus3)')
 param location string
 
 @description('Resource name prefix (lowercase, no special chars). Used across all resource names.')
@@ -25,9 +25,9 @@ param vmAdminPassword string
 @description('Object ID of the user who will interact with AI Foundry (for RBAC)')
 param userObjectId string
 
-@description('ANF capacity pool size in TiB (minimum 2)')
-@minValue(2)
-param anfPoolSizeTiB int = 2
+@description('ANF capacity pool size in TiB (minimum 1 for Flexible tier, minimum 2 for Standard)')
+@minValue(1)
+param anfPoolSizeTiB int = 1
 
 @description('ANF volume quota in GiB')
 param anfVolumeQuotaGiB int = 100
@@ -75,6 +75,19 @@ module gatewayVm 'modules/gateway-vm.bicep' = {
     adminUsername: vmAdminUsername
     adminPassword: vmAdminPassword
     deployPublicIp: deployPublicIp  // Lab Lesson 9: pass through PIP toggle
+  }
+}
+
+// SUSE Linux VM for NFS data loading (mount ANF volume, SCP test_data from Cloud Shell)
+module suseVm 'modules/suse-vm.bicep' = {
+  name: 'suse-vm'
+  params: {
+    location: location
+    prefix: prefix
+    subnetId: networking.outputs.defaultSubnetId
+    adminUsername: vmAdminUsername
+    adminPassword: vmAdminPassword
+    deployPublicIp: deployPublicIp
   }
 }
 
@@ -162,6 +175,11 @@ output anfCapacityPoolName string = anf.outputs.capacityPoolName
 output gatewayVmName string = gatewayVm.outputs.vmName
 output gatewayVmPublicIp string = gatewayVm.outputs.vmPublicIp
 output gatewayVmPrivateIp string = gatewayVm.outputs.vmPrivateIp
+
+// SUSE VM (data loading)
+output suseVmName string = suseVm.outputs.vmName
+output suseVmPublicIp string = suseVm.outputs.vmPublicIp
+output suseVmPrivateIp string = suseVm.outputs.vmPrivateIp
 
 // Bastion (ADDED: for secure RDP access)
 output bastionName string = deployBastion ? bastion.name : 'not-deployed'

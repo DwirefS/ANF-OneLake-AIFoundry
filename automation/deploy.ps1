@@ -22,7 +22,7 @@ param(
     [Parameter(Mandatory, HelpMessage = 'Azure Subscription ID')]
     [string]$SubscriptionId,
 
-    [Parameter(Mandatory, HelpMessage = 'Azure region (must support GPT-4o, e.g., eastus2, swedencentral, westus3)')]
+    [Parameter(Mandatory, HelpMessage = 'Azure region (must support GPT-4.1, e.g., eastus2, swedencentral, westus3)')]
     [string]$Location,
 
     [Parameter(HelpMessage = 'Resource group name')]
@@ -153,6 +153,9 @@ if (-not $SkipInfrastructure) {
     $aiServicesEndpoint = $deployment.aiServicesEndpoint.value
     $aiHubName = $deployment.aiHubName.value
     $aiProjectName = $deployment.aiProjectName.value
+    $suseVmName = $deployment.suseVmName.value
+    $suseVmPublicIp = $deployment.suseVmPublicIp.value
+    $suseVmPrivateIp = $deployment.suseVmPrivateIp.value
 } else {
     Write-Host "`n=== Skipping infrastructure deployment (--SkipInfrastructure) ===" -ForegroundColor Yellow
     # User must provide these values
@@ -183,16 +186,56 @@ $anfSecretKey = $bucketResult.SecretKey
 $bucketName = $bucketResult.BucketName
 
 # ============================================================================
-# Step 4: Upload Test Data
+# Step 4: Upload Test Data via SUSE VM (NFS mount + SCP)
 # ============================================================================
+Write-Host "`n=== Step 4: Loading Test Data onto ANF Volume via SUSE VM ===" -ForegroundColor Cyan
+
+# Get ANF volume mount IP (private IP of the ANF volume)
+$anfMountIp = az netappfiles volume show `
+    --resource-group $ResourceGroupName `
+    --account-name $netappAccountName `
+    --pool-name $anfPoolName `
+    --name $anfVolumeName `
+    --query 'mountTargets[0].ipAddress' -o tsv
+
+Write-Host "  ANF Mount IP: $anfMountIp" -ForegroundColor Green
+Write-Host "  SUSE VM: $suseVmName (IP: $suseVmPublicIp)" -ForegroundColor Green
+
+# SCP test_data to SUSE VM
+$testDataPath = Join-Path $scriptRoot '..' 'test_data'
+if (Test-Path $testDataPath) {
+    Write-Host "  Copying test_data to SUSE VM via SCP..." -ForegroundColor Yellow
+    scp -o StrictHostKeyChecking=no -r $testDataPath "${VmAdminUsername}@${suseVmPublicIp}:/home/${VmAdminUsername}/test_data"
+    Write-Host "  Test data copied." -ForegroundColor Green
+
+    # Run the NFS mount + copy script on the SUSE VM
+    Write-Host "  Mounting ANF volume and loading data on SUSE VM..." -ForegroundColor Yellow
+    $loadScript = Get-Content "$scriptRoot/scripts/03-load-data-suse.sh" -Raw
+    $encodedLoadScript = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($loadScript))
+
+    az vm run-command invoke `
+        --resource-group $ResourceGroupName `
+        --name $suseVmName `
+        --command-id RunShellScript `
+        --scripts "
+            echo '$encodedLoadScript' | base64 -d > /tmp/load-data.sh
+            chmod +x /tmp/load-data.sh
+            /tmp/load-data.sh '$anfMountIp' '/$anfVolumeName' '/home/${VmAdminUsername}/test_data'
+        " --output json
+
+    Write-Host "  Data loaded onto ANF volume." -ForegroundColor Green
+} else {
+    Write-Warning "test_data/ not found at $testDataPath. Upload data manually."
+}
+
+# Fallback: also try AWS CLI S3 upload if available
 if (Get-Command aws -ErrorAction SilentlyContinue) {
+    Write-Host "  Also uploading via S3 API (for bucket-level verification)..." -ForegroundColor Yellow
     & "$scriptRoot/scripts/03-upload-data.ps1" `
         -Endpoint $anfEndpoint `
         -AccessKey $anfAccessKey `
         -SecretKey $anfSecretKey `
         -BucketName $bucketName
-} else {
-    Write-Warning "Skipping data upload (AWS CLI not found). Upload test_data/ manually."
 }
 
 # ============================================================================

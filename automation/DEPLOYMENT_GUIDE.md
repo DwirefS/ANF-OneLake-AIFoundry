@@ -63,7 +63,7 @@ The automation deploys a complete **four-layer pipeline** that enables Azure AI 
 │  │  ├── OneLake Data Source             │  ← Points to Fabric lakehouse     │
 │  │  ├── Skillset                       │  ← Chunks text + generates vectors │
 │  │  │   ├── SplitSkill (2000 chars)    │                                    │
-│  │  │   └── AzureOpenAIEmbeddingSkill  │  ← Uses text-embedding-3-small    │
+│  │  │   └── AzureOpenAIEmbeddingSkill  │  ← Uses text-embedding-3-large    │
 │  │  ├── Search Index                   │  ← Vector + semantic + keyword     │
 │  │  └── Indexer                        │  ← Runs once, re-runnable          │
 │  └─────────────────────────────────────┘                                    │
@@ -318,10 +318,10 @@ This is not data duplication in the traditional sense. The search index is a der
 
 **Resources created:**
 - **AI Services Account** (`{prefix}-ai-services`): Multi-service account (kind: `AIServices`), Standard S0 tier
-- **GPT-4o Deployment** (`gpt-4o`): The language model used by the agent for reasoning
-- **Embedding Deployment** (`text-embedding-3-small`): The embedding model used during indexing to generate vector representations
+- **GPT-4.1 Deployment** (`gpt-4.1`): The language model used by the agent for reasoning (version 2025-04-14)
+- **Embedding Deployment** (`text-embedding-3-large`): The embedding model used during indexing to generate 3072-dimensional vector representations
 
-**Why sequential deployment:** Azure enforces that model deployments within the same account must be created one at a time. The embedding deployment has an explicit `dependsOn` on the GPT-4o deployment.
+**Why sequential deployment:** Azure enforces that model deployments within the same account must be created one at a time. The embedding deployment has an explicit `dependsOn` on the GPT-4.1 deployment.
 
 **RBAC:** This module also creates a `Cognitive Services OpenAI User` role assignment for the user — required for the user to interact with the models through the Foundry portal.
 
@@ -495,11 +495,11 @@ This is not data duplication in the traditional sense. The search index is a der
    |-------|------------|---------|
    | **Document Intelligence Layout** | `Microsoft.Skills.Util.DocumentIntelligenceLayoutSkill` | Built-in AI Search skill. Extracts structured content (tables, key-value pairs, headings) as Markdown from PDFs, Office docs, images, and HTML. OCR is internal. Uses AI Services account. |
    | **Text Splitter** | `Microsoft.Skills.Text.SplitSkill` | Chunks extracted Markdown into ~2000 character pages with 500 char overlap |
-   | **Embedding** | `Microsoft.Skills.Text.AzureOpenAIEmbeddingSkill` | Generates 1536-dim vectors using `text-embedding-3-small`. **IMPORTANT (Lesson 49):** Use "Microsoft Foundry" Kind, NOT "Azure OpenAI". |
+   | **Embedding** | `Microsoft.Skills.Text.AzureOpenAIEmbeddingSkill` | Generates 3072-dim vectors using `text-embedding-3-large`. **IMPORTANT (Lesson 49):** Use "Microsoft Foundry" Kind, NOT "Azure OpenAI". |
 
    **All three skills are native Azure AI Search built-in skills** — no external microservices or custom code needed. Document Intelligence Layout runs through the AI Services multi-service account.
 
-3. **Index** (`rag-workshop-index`): Fields include `chunk` (searchable text), `vector` (1536-dim HNSW), `title`, `source_url`, `parent_id`. Semantic search enabled.
+3. **Index** (`rag-workshop-index`): Fields include `chunk` (searchable text), `vector` (3072-dim HNSW), `title`, `source_url`, `parent_id`. Semantic search enabled.
 
 4. **Indexer** (`rag-workshop-indexer`): Runs once, extracts content/metadata, provides raw file bytes to skillset (`allowSkillsetToReadFileData: true`), passes content through 3-skill pipeline. Uses managed identity for OneLake auth.
 
@@ -520,7 +520,7 @@ Body: { "principal": { "id": "<MI-ObjectID>", "type": "ServicePrincipal" }, "rol
 1. Gets an access token for AI Foundry (`az account get-access-token --resource https://ai.azure.com`)
 2. Reads the agent system prompt from `configs/agent-system-prompt.txt`
 3. Creates the agent via REST API (`POST /assistants`) with:
-   - Model: `gpt-4o`
+   - Model: `gpt-4.1`
    - Tool: `azure_ai_search` pointing to the index
    - Instructions: Financial Auditor system prompt
 4. Creates a test thread and sends a sample query ("What is the total spend for vendor OfficeMax?")
@@ -1070,7 +1070,7 @@ The auto-generated TLS certificate expires after 365 days. To renew:
 |-------|-------|-----|
 | Indexer returns 0 documents | OneLake shortcut is empty or MI not authorized (Lesson 44) | Verify shortcut has files; add Search MI as Contributor to Fabric workspace via REST API |
 | Indexer `403 Unauthorized` | Managed identity not granted access to Fabric workspace | Add AI Search MI to workspace: `az rest --method post --url "https://api.fabric.microsoft.com/v1/workspaces/{id}/roleAssignments" ...` |
-| Embedding skill fails with "No access to subscription" | "Azure OpenAI" Kind selected (Lesson 49) | **Change Kind from "Azure OpenAI" to "Microsoft Foundry"**. Select your Foundry project and `text-embedding-3-small` deployment. |
+| Embedding skill fails with "No access to subscription" | "Azure OpenAI" Kind selected (Lesson 49) | **Change Kind from "Azure OpenAI" to "Microsoft Foundry"**. Select your Foundry project and `text-embedding-3-large` deployment. |
 | **Vectorization wizard: scenario selection missing** | New UI step not documented (Lesson 46) | Select **"RAG"** as target scenario in the first wizard step |
 | **Vectorization: "Lakehouse URL" field invalid format** | Lakehouse URL not in correct format (Lesson 47) | Use full format: `https://msit.powerbi.fabric.microsoft.com/groups/{workspaceGuid}/lakehouses/{lakehouseGuid}` (copy from Fabric UI address bar) |
 

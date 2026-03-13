@@ -11,7 +11,7 @@ param(
     [Parameter(Mandatory)][string]$SubscriptionId,
     [Parameter(Mandatory)][string]$ResourceGroupName,
     [string]$AgentName = 'Financial-Auditor-Agent',
-    [string]$ModelDeployment = 'gpt-4o'
+    [string]$ModelDeployment = 'gpt-4.1'
 )
 
 $ErrorActionPreference = 'Stop'

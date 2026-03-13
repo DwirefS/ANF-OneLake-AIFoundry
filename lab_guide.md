@@ -194,10 +194,10 @@ If you prefer to manually create a VNet first, follow these steps. Otherwise, yo
 2. In the left menu, select **Capacity pools**, then click **+ Add pool**.
 3. Fill in:
    * **Name**: `Workshop-Pool`
-   * **Service level**: The dropdown defaults to **Premium** — change it to **Standard** (most cost-effective for labs). The available options are: Standard, Premium, Ultra, and Flexible.
-   * **Size**: The form defaults to **4 TiB** — change it to **2 TiB** (the minimum required by Azure for Standard tier).
-
-   > ⚠️ **Common mistake**: Some older guides reference 1 TiB as the minimum. Azure enforces a **2 TiB minimum** for Standard capacity pools. If using Flexible tier, 1 TiB is allowed, but Standard is recommended for this lab.
+   * **Service level**: The dropdown defaults to **Premium** — change it to **Flexible** (most cost-effective, allows 1 TiB minimum). The available options are: Standard, Premium, Ultra, and Flexible.
+   * **Size**: The form defaults to **4 TiB** — change it:
+     * If **Flexible** (recommended): `1 TiB` (minimum)
+     * If **Standard**: `2 TiB` (minimum — Standard does NOT allow 1 TiB)
    * **Throughput (MiB/s)** (**Flexible only — required field**): When you select Flexible, a mandatory **Throughput (MiB/s)** field appears. Set this to **128** (the minimum allowed is 128 MiB/s).
    * **QoS Type**: When Flexible is selected, QoS auto-sets to **Manual** (read-only). No action needed.
    * **Encryption type**: Leave as **Single** (default). Double encryption is available but not needed for this lab.
@@ -205,7 +205,7 @@ If you prefer to manually create a VNet first, follow these steps. Otherwise, yo
 
 ⏳ **Note**: Pool creation is typically instantaneous (a few seconds), not 5–10 minutes. The pool will appear immediately in the Capacity pools list with status "Succeeded".
 
-✅ **Verification**: After creation, the Capacity pools section should list `Workshop-Pool` with status "Succeeded", Service level "Standard", and Size "2 TiB".
+✅ **Verification**: After creation, the Capacity pools section should list `Workshop-Pool` with status "Succeeded", Service level "Flexible", and Size "1 TiB".
 
 ### 3.4 Create a Volume
 
@@ -1355,6 +1355,62 @@ Compare AAPL's current price with what our portfolio documents say about our pos
 ```
 
 ✅ **Verification**: The **Run info** panel shows both the Azure AI Search tool (for RAG) and the OpenAPI tool (for live data) were called.
+
+### 12.7 Alternative: MCP Server for Local Development
+
+The `capital_markets_mcp/` folder in this repository contains the same 8 market data tools implemented as an **MCP (Model Context Protocol)** server. This is useful for:
+
+* **Local development** — run the server locally and connect it to Claude Desktop or any MCP-compatible client
+* **Self-hosted deployment** — deploy as an Azure Container App or App Service instead of Azure Functions
+* **Protocol flexibility** — supports both stdio mode (for desktop clients) and HTTP mode (for Foundry Agent Actions)
+
+**Quick Start:**
+
+```bash
+# Clone the repo and navigate to the MCP server
+cd capital_markets_mcp
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Option A: Run as stdio server (for Claude Desktop / Cowork)
+python server.py
+
+# Option B: Run as HTTP server (for Foundry Agent Actions)
+python server.py --http --port 8000
+```
+
+**Connect to Azure AI Foundry Agent:**
+
+1. Deploy the MCP server to a publicly accessible endpoint (Azure App Service, Container App, or use ngrok for testing).
+2. The server auto-generates an OpenAPI spec at `http://your-server:8000/openapi.json`.
+3. In AI Foundry → Your Agent → **Actions** → **+ Add** → **OpenAPI** → point to your server's OpenAPI endpoint.
+
+**Connect to Claude Desktop (for local testing):**
+
+Add to your `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "capital_markets": {
+      "command": "python",
+      "args": ["/path/to/capital_markets_mcp/server.py"]
+    }
+  }
+}
+```
+
+**Key files in `capital_markets_mcp/`:**
+
+| File | Purpose |
+|------|---------|
+| `server.py` | MCP server with all 8 tools (yfinance + FRED) |
+| `openapi_spec.json` | OpenAPI 3.0 spec for Foundry Agent Actions |
+| `FOUNDRY_AGENT_ACTIONS_GUIDE.md` | Detailed guide for connecting to Foundry |
+| `requirements.txt` | Python dependencies |
+
+> 💡 **Workshop tip**: If you're short on time, use the Azure Functions approach (Sections 12.2–12.5) for the live demo. The MCP server is provided as reference code for attendees to explore after the workshop.
 
 ---
 

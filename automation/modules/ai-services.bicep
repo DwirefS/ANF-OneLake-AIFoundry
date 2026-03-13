@@ -1,6 +1,6 @@
 // ============================================================================
 // Azure AI Services Module
-// Creates AI Services account and deploys GPT-4o + embedding models
+// Creates AI Services account and deploys GPT-4.1 + text-embedding-3-large models
 // ============================================================================
 
 @description('Azure region')
@@ -35,10 +35,10 @@ resource aiServices 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
   }
 }
 
-// --- GPT-4o Deployment (must deploy sequentially) ---
-resource gpt4oDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+// --- GPT-4.1 Deployment (must deploy sequentially) ---
+resource gpt41Deployment 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
   parent: aiServices
-  name: 'gpt-4o'
+  name: 'gpt-4.1'
   sku: {
     name: 'Standard'
     capacity: 10
@@ -46,16 +46,16 @@ resource gpt4oDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-
   properties: {
     model: {
       format: 'OpenAI'
-      name: 'gpt-4o'
-      version: '2024-08-06'
+      name: 'gpt-4.1'
+      version: '2025-04-14'
     }
   }
 }
 
-// --- Embedding Model Deployment (depends on GPT-4o for sequential deployment) ---
+// --- Embedding Model Deployment (text-embedding-3-large — 3072 dims for multimodal RAG) ---
 resource embeddingDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
   parent: aiServices
-  name: 'text-embedding-3-small'
+  name: 'text-embedding-3-large'
   sku: {
     name: 'Standard'
     capacity: 10
@@ -63,12 +63,12 @@ resource embeddingDeployment 'Microsoft.CognitiveServices/accounts/deployments@2
   properties: {
     model: {
       format: 'OpenAI'
-      name: 'text-embedding-3-small'
+      name: 'text-embedding-3-large'
       version: '1'
     }
   }
   dependsOn: [
-    gpt4oDeployment
+    gpt41Deployment
   ]
 }
 
