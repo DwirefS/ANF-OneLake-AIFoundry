@@ -37,20 +37,22 @@ $s3Args = @(
     '--no-verify-ssl'
 )
 
-# --- Upload invoices ---
-$invoicesPath = Join-Path $TestDataPath 'invoices'
-if (Test-Path $invoicesPath) {
-    Write-Host "  Uploading invoices/..." -ForegroundColor Yellow
-    aws s3 sync $invoicesPath "s3://${BucketName}/invoices/" @s3Args
-    Write-Host "  Invoices uploaded." -ForegroundColor Green
+# --- Upload all subdirectories ---
+$subDirs = @('capital_markets', 'financial_statements', 'memos', 'policies', 'reports', 'invoices')
+foreach ($dir in $subDirs) {
+    $dirPath = Join-Path $TestDataPath $dir
+    if (Test-Path $dirPath) {
+        Write-Host "  Uploading $dir/..." -ForegroundColor Yellow
+        aws s3 sync $dirPath "s3://${BucketName}/$dir/" @s3Args
+        Write-Host "  $dir uploaded." -ForegroundColor Green
+    }
 }
 
-# --- Upload financial statements ---
-$statementsPath = Join-Path $TestDataPath 'financial_statements'
-if (Test-Path $statementsPath) {
-    Write-Host "  Uploading financial_statements/..." -ForegroundColor Yellow
-    aws s3 sync $statementsPath "s3://${BucketName}/financial_statements/" @s3Args
-    Write-Host "  Financial statements uploaded." -ForegroundColor Green
+# --- Upload top-level files (CSVs, Excel, etc.) ---
+$topFiles = Get-ChildItem -Path $TestDataPath -File -ErrorAction SilentlyContinue
+foreach ($file in $topFiles) {
+    Write-Host "  Uploading $($file.Name)..." -ForegroundColor Yellow
+    aws s3 cp $file.FullName "s3://${BucketName}/$($file.Name)" @s3Args
 }
 
 # --- Verify upload ---

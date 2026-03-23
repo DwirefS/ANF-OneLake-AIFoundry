@@ -8,14 +8,17 @@ param(
     [Parameter(Mandatory)][string]$NetAppAccountName,
     [Parameter(Mandatory)][string]$CapacityPoolName,
     [Parameter(Mandatory)][string]$VolumeName,
-    [string]$BucketName = 'finance-data',
+    [string]$BucketName = 'workshop-bucket',
     [string]$CertificatePath,
     # FIX (Lesson 15): UID 0 (root) is a system user and cannot be used for S3 NAS buckets.
     # ONTAP rejects it with: "user (0:1) cannot be modified as it is a system user"
     # Original: userId = 0, groupId = 0
     [int]$NfsUserId = 1000,
     [int]$NfsGroupId = 1000,
-    [int]$KeyPairExpiryDays = 365
+    [int]$KeyPairExpiryDays = 365,
+    # FQDN used in certificate CN, hosts file, and S3 endpoint URL.
+    # Must match across cert generation, Gateway VM hosts file, and Fabric connection.
+    [string]$Fqdn = 'anf-workshop'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,20 +37,33 @@ if (-not $CertificatePath -or -not (Test-Path $CertificatePath)) {
     $combinedPath = Join-Path $certDir 'combined.pem'
 
     # Generate self-signed certificate
+    # CRITICAL: CN must be 'anf-workshop' — this FQDN is used in the hosts file on the
+    # Gateway VM and must match exactly for TLS to work (lab_guide Section 3.5 + 5.5)
     openssl req -x509 -newkey rsa:4096 `
         -keyout $keyPath `
         -out $CertificatePath `
         -days 365 -nodes `
-        -subj "/CN=anf-object-api/O=RAGWorkshop" 2>$null
+        -subj "/CN=$Fqdn" -keyform PEM 2>$null
 
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Failed to generate certificate. Ensure openssl is installed."
         exit 1
     }
 
-    # FIX (Lesson 13): Combine cert + key into single PEM for base64 encoding
+    # CRITICAL (lab_guide Section 3.5): Convert to traditional RSA format.
+    # openssl req generates PKCS#8 (BEGIN PRIVATE KEY). ONTAP requires traditional RSA
+    # (BEGIN RSA PRIVATE KEY). Without this, bucket creation fails with:
+    # "Failed to read the private key due to incorrect formatting."
+    $rsaKeyPath = Join-Path $certDir 'rsa_private.key'
+    openssl rsa -in $keyPath -out $rsaKeyPath -traditional 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "RSA key conversion failed. Using original key (may cause issues)."
+        $rsaKeyPath = $keyPath
+    }
+
+    # Combine cert + RSA key into single PEM for base64 encoding
     $certPem = Get-Content $CertificatePath -Raw
-    $keyPem = Get-Content $keyPath -Raw
+    $keyPem = Get-Content $rsaKeyPath -Raw
     "$certPem`n$keyPem" | Set-Content $combinedPath -NoNewline
 
     Write-Host "  Certificate generated: $CertificatePath" -ForegroundColor Green
@@ -149,16 +165,17 @@ $endpoint = "https://$($bucketStatus.properties.server.ipAddress)"
 
 Write-Host "  Credentials generated successfully." -ForegroundColor Green
 Write-Host "  Endpoint: $endpoint" -ForegroundColor Gray
-Write-Host "  Access Key: $accessKey" -ForegroundColor Gray
+Write-Host "  Access Key: $($accessKey.Substring(0,4))****" -ForegroundColor Gray
 
 # --- Return values for downstream scripts ---
 $result = @{
     BucketName  = $BucketName
-    Endpoint    = $endpoint
+    Endpoint    = "https://$Fqdn"
     AccessKey   = $accessKey
     SecretKey   = $secretKey
     CertPath    = $CertificatePath
     IpAddress   = $bucketStatus.properties.server.ipAddress
+    Fqdn        = $Fqdn   # Must match cert CN — used for hosts file on Gateway VM
 }
 
 return $result

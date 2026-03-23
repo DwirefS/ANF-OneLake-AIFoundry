@@ -195,10 +195,10 @@ If you prefer to manually create a VNet first, follow these steps. Otherwise, yo
 2. In the left menu, select **Capacity pools**, then click **+ Add pool**.
 3. Fill in:
    * **Name**: `Workshop-Pool`
-   * **Service level**: The dropdown defaults to **Premium** — change it to **Standard** (most cost-effective for labs). The available options are: Standard, Premium, Ultra, and Flexible.
-   * **Size**: The form defaults to **4 TiB** — change it to **2 TiB** (the minimum required by Azure for Standard tier).
-
-   > ⚠️ **Common mistake**: Some older guides reference 1 TiB as the minimum. Azure enforces a **2 TiB minimum** for Standard capacity pools. If using Flexible tier, 1 TiB is allowed, but Standard is recommended for this lab.
+   * **Service level**: The dropdown defaults to **Premium** — change it to **Flexible** (most cost-effective, allows 1 TiB minimum). The available options are: Standard, Premium, Ultra, and Flexible.
+   * **Size**: The form defaults to **4 TiB** — change it:
+     * If **Flexible** (recommended): `1 TiB` (minimum)
+     * If **Standard**: `2 TiB` (minimum — Standard does NOT allow 1 TiB)
    * **Throughput (MiB/s)** (**Flexible only — required field**): When you select Flexible, a mandatory **Throughput (MiB/s)** field appears. Set this to **128** (the minimum allowed is 128 MiB/s).
    * **QoS Type**: When Flexible is selected, QoS auto-sets to **Manual** (read-only). No action needed.
    * **Encryption type**: Leave as **Single** (default). Double encryption is available but not needed for this lab.
@@ -206,7 +206,7 @@ If you prefer to manually create a VNet first, follow these steps. Otherwise, yo
 
 ⏳ **Note**: Pool creation is typically instantaneous (a few seconds), not 5–10 minutes. The pool will appear immediately in the Capacity pools list with status "Succeeded".
 
-✅ **Verification**: After creation, the Capacity pools section should list `Workshop-Pool` with status "Succeeded", Service level "Standard", and Size "2 TiB".
+✅ **Verification**: After creation, the Capacity pools section should list `Workshop-Pool` with status "Succeeded", Service level "Flexible", and Size "1 TiB".
 
 ### 3.4 Create a Volume
 
@@ -333,6 +333,23 @@ The command returns a JSON response with `"provisioningState": "Accepted"`. The 
 ⚠️ **Critical**: If you navigate away without copying the keys, they are gone forever. You would need to generate new keys (which invalidates the old ones).
 
 ✅ **Verification**: You have saved three values that you will need in later steps: Access key, Secret access key, and the endpoint URL `https://anf-workshop/workshop-bucket`.
+
+> 💡 **Best practice — store credentials in Azure Key Vault**: The S3 access key and secret are sensitive credentials displayed only once. For production or shared environments, store them in Azure Key Vault as secrets:
+>
+> ```bash
+> # In Azure Cloud Shell (Bash) — create a Key Vault if you don't have one yet
+> az keyvault create --name "anf-workshop-kv" --resource-group "HOL-Workshop-RG" --location "eastus2"
+>
+> # Store the bucket access key and secret
+> az keyvault secret set --vault-name "anf-workshop-kv" --name "anf-s3-access-key" --value "<YOUR_ACCESS_KEY>"
+> az keyvault secret set --vault-name "anf-workshop-kv" --name "anf-s3-secret-key" --value "<YOUR_SECRET_ACCESS_KEY>"
+>
+> # Retrieve later when needed (e.g., for Fabric connection in Step 7.1 or S3 CLI in Step 4.3)
+> az keyvault secret show --vault-name "anf-workshop-kv" --name "anf-s3-access-key" --query value -o tsv
+> az keyvault secret show --vault-name "anf-workshop-kv" --name "anf-s3-secret-key" --query value -o tsv
+> ```
+>
+> **Note**: When the Foundry Hub is created later (Section 10.4), it auto-provisions its own Key Vault for agent connection strings. The vault above is separate — it's specifically for your ANF S3 credentials. For a workshop/lab setting, a simple text file or notepad is sufficient, but Key Vault is the correct practice for anything beyond a demo.
 
 ---
 
@@ -744,7 +761,38 @@ curl -s -X POST \
 
 ✅ **Verification**: The System assigned tab should show "Status: Enabled" with an Object ID displayed.
 
-### 8.3 Grant the AI Search Service Access to Your Fabric Workspace
+### 8.3 Assign RBAC Roles to the AI Search Managed Identity
+
+The AI Search managed identity needs **three roles** for the multimodal RAG pipeline to work:
+
+#### Role 1: Cognitive Services OpenAI User (for embeddings + image verbalization)
+
+1. Go to your **Azure AI Services** resource (created in Section 10.1, or create it now if not yet done).
+2. Click **Access Control (IAM)** → **+ Add** → **Add role assignment**.
+3. Search for and select **Cognitive Services OpenAI User**.
+4. Click **Next**.
+5. Select **Managed Identity** → **+ Select members**.
+6. Find your AI Search managed identity (search by name, e.g., `Workshop-AI-Search`).
+7. Click **Select** → **Review + Assign**.
+
+✅ **Verification**: The role appears in the IAM blade next to the managed identity.
+
+> ⚠️ **Why this is needed**: The multimodal indexer calls text-embedding-3-large for vectorization AND GPT-4.1 for image verbalization. Without this role, the embedding skill fails with "No access to subscription."
+
+#### Role 2: Storage Blob Data Contributor (for multimodal image extraction)
+
+The multimodal indexer writes extracted images (from Excel charts, PDF figures, etc.) to a storage account.
+
+1. Go to your **Storage Account** (the Foundry Hub auto-creates one in Section 10.4 — if you haven't created the hub yet, complete Section 10.4 first, then return here).
+2. Click **Access Control (IAM)** → **+ Add** → **Add role assignment**.
+3. Search for **Storage Blob Data Contributor**.
+4. Select it → **Next** → **Managed Identity** → **+ Select members**.
+5. Find your AI Search managed identity.
+6. Click **Select** → **Review + Assign**.
+
+✅ **Verification**: Managed identity has Storage Blob Data Contributor on the storage account.
+
+#### Role 3: Fabric Workspace Contributor (for OneLake data access)
 
 The AI Search service's managed identity must have permission to read from your Fabric Lakehouse.
 
@@ -772,8 +820,6 @@ Content-Type: application/json
 
 If successful, you'll get a 201 Created response.
 
-1. Go back to your Fabric workspace → **Manage access** → verify the service principal now appears with "Contributor" role.
-
 **Workaround B: Use Fabric Admin Portal**
 
 1. Go to [Fabric Admin Portal](https://app.fabric.microsoft.com/admin-portal).
@@ -785,6 +831,13 @@ If successful, you'll get a 201 Created response.
 Ask your Fabric tenant administrator to assign the managed identity to the workspace via PowerShell or the Admin Portal.
 
 ✅ **Verification**: Open your Fabric workspace → **Manage access** → verify the AI Search service principal appears with "Contributor" role.
+
+> 💡 **Summary of all three RBAC roles**:
+> | Role | Assigned On | Purpose |
+> |------|-------------|---------|
+> | Cognitive Services OpenAI User | AI Services resource | Embeddings + GPT-4.1 image verbalization |
+> | Storage Blob Data Contributor | Storage Account | Multimodal image extraction output |
+> | Fabric Workspace Contributor | Fabric Workspace | Read OneLake data via shortcut |
 
 ---
 
@@ -1639,22 +1692,73 @@ The zero-copy data path ensures:
 >   -H "api-key: $SEARCH_KEY"
 > ```
 
-### 9.6 Upgrade to Multimodal Vectorized Index (Recommended)
+### 9.6 Create Multimodal Vectorized Index (Recommended)
 
-The REST API approach in Steps 9.2–9.4 creates a **basic text-only index** (no vectorization, no image extraction). For the full multimodal RAG experience with hybrid search, use the portal wizard:
+The REST API approach in Steps 9.2–9.4 creates a **basic text-only index** (no vectorization, no image extraction). For the full multimodal RAG experience with hybrid search, use the portal wizard.
+
+> ⚠️ **Prerequisites before this step**:
+> * AI Services resource with `gpt-4.1` and `text-embedding-3-large` deployed (Section 10.1–10.2)
+> * All three RBAC roles assigned to the AI Search managed identity (Section 8.3)
+> * If Section 10 isn't done yet, complete it first, then return here.
+
+#### Step 1: Launch the Wizard
 
 1. In the Azure portal, open your **AI Search** resource.
 2. Click **Import and vectorize data** (NOT "Import data" — that's the older, non-vectorized wizard).
-3. Select **OneLake** as the data source → choose your existing Lakehouse and shortcut.
-4. Configure **Vectorization**:
-   * **Kind**: **Microsoft Foundry** (⚠️ NOT "Azure OpenAI" — that option will fail!)
-   * **Select your Foundry project**: Choose your project
-   * **Select your embedding deployment**: `text-embedding-3-large`
-5. Configure **Multimodal settings**:
-   * **Verbalize images**: ✅ Checked (uses GPT-4.1 to convert charts/tables to searchable text)
-6. Click **Create** to build the vectorized index with skillset.
 
-> 💡 **Why Microsoft Foundry kind?** The "Azure OpenAI" vectorization kind requires a direct Azure OpenAI resource connection. The "Microsoft Foundry" kind connects through your Foundry project, which handles the RBAC and service chain correctly. This is a known gotcha — selecting the wrong kind is a common source of indexing failures.
+   > ⚠️ If you don't see "Import and vectorize data", check that your AI Search is Basic tier or higher.
+
+#### Step 2: Select Data Source
+
+3. **Scenario**: Select **Multimodal RAG** (if prompted).
+4. **Data source**: Select **Microsoft OneLake**.
+5. **Connect by**: **Lakehouse URL** — paste your Lakehouse URL from the Fabric browser address bar:
+   * Format: `https://msit.powerbi.fabric.microsoft.com/groups/{workspaceGuid}/lakehouses/{lakehouseGuid}`
+   * Find this by opening your Lakehouse in Fabric and copying the full URL.
+6. **Lakehouse folder**: Leave blank to index all files under `Files/`, or specify your shortcut folder path.
+7. Click **Next**.
+
+#### Step 3: Configure Vectorization
+
+8. **Skillset name**: Accept default or customize.
+9. **Vectorization**:
+   * **Kind**: **Microsoft Foundry** (⚠️ NOT "Azure OpenAI" — that option will fail! See note below.)
+   * **Select your Foundry project**: Choose your project (e.g., `Finance-RAG-Project`)
+   * **Select your embedding deployment**: `text-embedding-3-large`
+
+#### Step 4: Configure Multimodal Settings
+
+10. **Multimodal settings**:
+    * **Extract images**: ✅ Checked
+    * **Verbalize images**: ✅ Checked (uses GPT-4.1 to convert charts, diagrams, and tables into searchable text)
+    * **Image store connection**: Select your storage account (the one created by the Foundry Hub, or any storage account where the AI Search MI has Storage Blob Data Contributor role)
+11. Click **Next**.
+
+#### Step 5: Create the Index
+
+12. **Index name**: Accept default or customize (e.g., `anf-multimodal-rag-index`).
+13. **Index fields**: The wizard auto-creates fields for content, metadata, vector embeddings, image descriptions, etc.
+14. Click **Create**.
+
+⏳ **Wait for indexing**: The indexer runs automatically after creation. For 10–20 documents, expect 5–15 minutes. Check progress via AI Search → Indexers → your indexer → Execution history.
+
+✅ **Verification**:
+* Indexer status: **Success**
+* Documents succeeded: > 0 (matches file count in your shortcut)
+* Errors: 0
+
+⚠️ **If the indexer fails**:
+1. **Check RBAC roles**: Verify the AI Search managed identity has all three roles from Section 8.3.
+2. **Transient OneLake errors**: "The operation was canceled" errors on the first/second runs are OneLake warm-up delays. Wait 2–3 minutes and retry.
+3. **Always RESET the indexer** after a failed run before retrying: open the indexer → Click **Reset** → then **Run**. Without a reset, the change-tracking cache skips already-processed documents.
+
+> 💡 **Why Microsoft Foundry kind?** The "Azure OpenAI" vectorization kind requires a direct Azure OpenAI resource connection. The "Microsoft Foundry" kind connects through your Foundry project, which handles the RBAC and service chain correctly. This is a known gotcha — selecting the wrong kind is the most common cause of indexing failures.
+
+> 💡 **What the wizard creates behind the scenes**: A 3-skill pipeline:
+> 1. **Document Intelligence Layout** — extracts structured content (tables, headings, key-value pairs) as Markdown
+> 2. **Text Splitter** — chunks into ~2000 character pages with 500 char overlap
+> 3. **Embedding** — generates 3072-dim vectors using text-embedding-3-large
+> Plus image extraction + GPT-4.1 verbalization for charts and figures.
 
 ---
 
@@ -1723,6 +1827,8 @@ This step allows you to call the deployed models from agents.
 4. Click **Create hub**.
 
 ⏳ **Wait for hub creation**: This may take 2–5 minutes.
+
+> 💡 **What the hub auto-creates**: The Foundry Hub wizard automatically provisions a **Storage Account** and an **Azure Key Vault** as dependencies. You don't need to create these manually. The Key Vault stores connection strings and secrets for the hub. The Storage Account is used by Code Interpreter and for multimodal image extraction output. Note the Storage Account name — you'll need it for the AI Search Storage Blob Data Contributor role assignment in Section 8.3 (Role 2) if not yet done.
 
 ### 10.5 Create a Foundry Project
 
@@ -2051,6 +2157,62 @@ Compare AAPL's current price with what our portfolio documents say about our pos
 
 ✅ **Verification**: The **Run info** panel shows both the Azure AI Search tool (for RAG) and the OpenAPI tool (for live data) were called.
 
+### 12.7 Alternative: MCP Server for Local Development
+
+The `capital_markets_mcp/` folder in this repository contains the same 8 market data tools implemented as an **MCP (Model Context Protocol)** server. This is useful for:
+
+* **Local development** — run the server locally and connect it to Claude Desktop or any MCP-compatible client
+* **Self-hosted deployment** — deploy as an Azure Container App or App Service instead of Azure Functions
+* **Protocol flexibility** — supports both stdio mode (for desktop clients) and HTTP mode (for Foundry Agent Actions)
+
+**Quick Start:**
+
+```bash
+# Clone the repo and navigate to the MCP server
+cd capital_markets_mcp
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Option A: Run as stdio server (for Claude Desktop / Cowork)
+python server.py
+
+# Option B: Run as HTTP server (for Foundry Agent Actions)
+python server.py --http --port 8000
+```
+
+**Connect to Azure AI Foundry Agent:**
+
+1. Deploy the MCP server to a publicly accessible endpoint (Azure App Service, Container App, or use ngrok for testing).
+2. The server auto-generates an OpenAPI spec at `http://your-server:8000/openapi.json`.
+3. In AI Foundry → Your Agent → **Actions** → **+ Add** → **OpenAPI** → point to your server's OpenAPI endpoint.
+
+**Connect to Claude Desktop (for local testing):**
+
+Add to your `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "capital_markets": {
+      "command": "python",
+      "args": ["/path/to/capital_markets_mcp/server.py"]
+    }
+  }
+}
+```
+
+**Key files in `capital_markets_mcp/`:**
+
+| File | Purpose |
+|------|---------|
+| `server.py` | MCP server with all 8 tools (yfinance + FRED) |
+| `openapi_spec.json` | OpenAPI 3.0 spec for Foundry Agent Actions |
+| `FOUNDRY_AGENT_ACTIONS_GUIDE.md` | Detailed guide for connecting to Foundry |
+| `requirements.txt` | Python dependencies |
+
+> 💡 **Workshop tip**: If you're short on time, use the Azure Functions approach (Sections 12.2–12.5) for the live demo. The MCP server is provided as reference code for attendees to explore after the workshop.
+
 ---
 
 ## 13. Enable Code Interpreter and File Generation (Pillars 3 & 4)
@@ -2230,7 +2392,7 @@ All six pillars are operational. The data never left Azure NetApp Files — it r
 
 **Problem**: Gateway VM cannot reach ANF S3 endpoint.
 
-* **Solution**: Ensure the VM is in the same VNet as ANF. Verify the hosts file entry: `10.0.2.4 anf-workshop` (use your actual ANF IP and FQDN).
+* **Solution**: Ensure the VM is in the same VNet as ANF. Verify the hosts file entry: `10.0.1.4 anf-workshop` (use your actual ANF volume IP — found on the volume's Overview blade under "Mount path").
 
 **Problem**: "Data gateway dropdown empty" or "Manage connections and gateways not available."
 
@@ -2242,8 +2404,8 @@ All six pillars are operational. The data never left Azure NetApp Files — it r
 
 * **Solution**:
   1. Verify the On-Premises Data Gateway is **Online** (check the gateway configurator on the VM).
-  2. Verify the AI Search service managed identity has **Contributor** role on the Fabric workspace (Step 8.3).
-  3. Check the connection credentials (Access Key, Secret Key) are correct.
+  2. Verify the AI Search service managed identity has **Fabric Workspace Contributor** role (Step 8.3, Role 3).
+  3. Check the S3 connection credentials (Access Key, Secret Key) are correct (Step 3.7).
 
 **Problem**: Shortcut creation fails with "Cannot connect to gateway."
 

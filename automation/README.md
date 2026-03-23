@@ -29,7 +29,7 @@ Every step that was previously manual is now automated:
 | Configure AI Search index via Import Wizard | JSON config (`ai-search-index.json`) + PowerShell | AI Search REST API with externalized index schema |
 | Configure AI Search skillset via Import Wizard | PowerShell script (`05-configure-ai-search.ps1`) | AI Search REST API with 3-skill pipeline defined in code |
 | Configure AI Search indexer via Import Wizard | PowerShell script (`05-configure-ai-search.ps1`) | AI Search REST API with image extraction + Document Intelligence enabled |
-| Deploy AI Services + models via Portal | Bicep module (`ai-services.bicep`) | GPT-4o and text-embedding-3-small deployed declaratively |
+| Deploy AI Services + models via Portal | Bicep module (`ai-services.bicep`) | GPT-4.1 and text-embedding-3-large deployed declaratively |
 | Create AI Foundry Hub + Project via Portal | Bicep module (`ai-foundry.bicep`) | Hub, Project, connections, Storage Account, Key Vault — all in Bicep |
 | Create AI Agent via AI Foundry Portal | PowerShell script (`06-configure-agent.ps1`) | AI Foundry REST API (`POST .../openai/assistants`) with search tool binding |
 | Test agent in Portal playground | PowerShell script (`06-configure-agent.ps1`) | Automated test query with thread creation, message posting, and response polling |
@@ -124,7 +124,7 @@ The automation configures a document processing pipeline using **three native Az
 ┌──────────────────────────┐         ┌─────────────────────┐         ┌──────────────────────┐
 │  1. Document Intelligence│         │  2. Split Skill     │         │  3. Embedding Skill  │
 │     Layout Skill         │         │                     │         │                      │
-│                          │         │  Chunks extracted   │         │  Generates 1536-dim  │
+│                          │         │  Chunks extracted   │         │  Generates 3072-dim  │
 │  Built-in AI Search skill│         │  Markdown into      │         │  vectors using       │
 │  (Util.DocumentIntel-    │────────▶│  ~2000 char pages   │────────▶│  text-embedding-     │
 │   ligenceLayoutSkill)    │         │  with 500 char      │         │  3-small             │
@@ -155,7 +155,7 @@ The search index (`ai-search-index.json`) stores:
 - `chunk` — Text content (searchable with Lucene analyzer)
 - `title` — Source filename (filterable)
 - `source_url` — Original document path (retrievable for citations)
-- `vector` — 1536-dimensional embedding (HNSW algorithm, cosine similarity)
+- `vector` — 3072-dimensional embedding (HNSW algorithm, cosine similarity)
 
 Plus **semantic search** configuration for re-ranking results using the `chunk` content field.
 
@@ -170,14 +170,14 @@ Plus **semantic search** configuration for re-ranking results using the `chunk` 
 | Virtual Network + 2 subnets | `networking.bicep` | Default subnet for VM, ANF-delegated subnet for volumes |
 | Network Security Group | `networking.bicep` | RDP + HTTPS inbound rules for gateway VM |
 | NetApp Account | `anf.bicep` | Container for ANF resources |
-| Capacity Pool (2 TiB, Standard) | `anf.bicep` | Storage pool for volumes |
+| Capacity Pool (1 TiB, Flexible) | `anf.bicep` | Storage pool for volumes |
 | NFS Volume (100 GiB, NFSv3) | `anf.bicep` | Actual file storage for financial data |
 | Windows Server 2022 VM | `gateway-vm.bicep` | Hosts On-Premises Data Gateway software |
 | Public IP (Static, Standard SKU) | `gateway-vm.bicep` | Allows gateway to communicate with Fabric SaaS |
 | AI Search Service (Basic SKU) | `ai-search.bicep` | Search and indexing with system-assigned managed identity |
-| AI Services Account (S0) | `ai-services.bicep` | Multi-service account for GPT-4o, embeddings, Document Intelligence |
-| GPT-4o Deployment | `ai-services.bicep` | Chat model for the AI agent |
-| text-embedding-3-small Deployment | `ai-services.bicep` | Embedding model for vector generation |
+| AI Services Account (S0) | `ai-services.bicep` | Multi-service account for GPT-4.1, embeddings, Document Intelligence |
+| GPT-4.1 Deployment | `ai-services.bicep` | Chat model for the AI agent |
+| text-embedding-3-large Deployment | `ai-services.bicep` | Embedding model for vector generation (3072 dims) |
 | AI Foundry Hub | `ai-foundry.bicep` | Central hub with AI Services + AI Search connections |
 | AI Foundry Project | `ai-foundry.bicep` | Workspace for the AI agent |
 | Storage Account | `ai-foundry.bicep` | Required dependency for AI Hub |
@@ -405,7 +405,7 @@ automation/
 ├── DEPLOYMENT_GUIDE.md            # Deep-dive: architecture, feasibility, file reference
 ├── modules/
 │   ├── networking.bicep           # VNet (10.0.0.0/16), default + ANF subnets, NSG
-│   ├── anf.bicep                  # NetApp account, capacity pool (2 TiB), NFS volume
+│   ├── anf.bicep                  # NetApp account, capacity pool (Flexible 1 TiB), NFS volume
 │   ├── gateway-vm.bicep           # Windows Server 2022 VM, public IP, NIC
 │   ├── ai-search.bicep            # AI Search (Basic), managed identity, semantic search
 │   ├── ai-services.bicep          # AI Services (S0), GPT-4o + embedding deployments, RBAC

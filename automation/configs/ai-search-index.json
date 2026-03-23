@@ -8,8 +8,9 @@
       "filterable": true,
       "sortable": false,
       "facetable": false,
-      "searchable": false,
-      "retrievable": true
+      "searchable": true,
+      "retrievable": true,
+      "analyzer": "keyword"
     },
     {
       "name": "parent_id",
@@ -53,7 +54,7 @@
       "type": "Collection(Edm.Single)",
       "searchable": true,
       "retrievable": false,
-      "dimensions": 1536,
+      "dimensions": 3072,
       "vectorSearchProfile": "vector-profile"
     }
   ],
@@ -73,7 +74,19 @@
     "profiles": [
       {
         "name": "vector-profile",
-        "algorithm": "hnsw-algorithm"
+        "algorithm": "hnsw-algorithm",
+        "vectorizer": "openai-vectorizer"
+      }
+    ],
+    "vectorizers": [
+      {
+        "name": "openai-vectorizer",
+        "kind": "azureOpenAI",
+        "azureOpenAIParameters": {
+          "resourceUri": "{AI_SERVICES_ENDPOINT}",
+          "deploymentId": "text-embedding-3-large",
+          "modelName": "text-embedding-3-large"
+        }
       }
     ]
   },
@@ -82,7 +95,7 @@
       {
         "name": "semantic-config",
         "prioritizedFields": {
-          "contentFields": [
+          "prioritizedContentFields": [
             {
               "fieldName": "chunk"
             }

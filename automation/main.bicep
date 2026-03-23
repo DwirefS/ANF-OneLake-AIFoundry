@@ -7,7 +7,7 @@ targetScope = 'resourceGroup'
 
 // ---- Parameters ----
 
-@description('Azure region for all resources. Must support GPT-4o (e.g., eastus2, swedencentral, westus3)')
+@description('Azure region for all resources. Must support GPT-4.1 (e.g., eastus2, swedencentral, westus3)')
 param location string
 
 @description('Resource name prefix (lowercase, no special chars). Used across all resource names.')
@@ -25,9 +25,9 @@ param vmAdminPassword string
 @description('Object ID of the user who will interact with AI Foundry (for RBAC)')
 param userObjectId string
 
-@description('ANF capacity pool size in TiB (minimum 2)')
-@minValue(2)
-param anfPoolSizeTiB int = 2
+@description('ANF capacity pool size in TiB (minimum 1 for Flexible tier, minimum 2 for Standard)')
+@minValue(1)
+param anfPoolSizeTiB int = 1
 
 @description('ANF volume quota in GiB')
 param anfVolumeQuotaGiB int = 100
@@ -78,6 +78,19 @@ module gatewayVm 'modules/gateway-vm.bicep' = {
   }
 }
 
+// SUSE Linux VM for NFS data loading (mount ANF volume, SCP test_data from Cloud Shell)
+module suseVm 'modules/suse-vm.bicep' = {
+  name: 'suse-vm'
+  params: {
+    location: location
+    prefix: prefix
+    subnetId: networking.outputs.defaultSubnetId
+    adminUsername: vmAdminUsername
+    adminPassword: vmAdminPassword
+    deployPublicIp: deployPublicIp
+  }
+}
+
 // ADDED: Azure Bastion for secure RDP access to gateway VM (Lesson 9 — no public IPs)
 // Bastion requires: AzureBastionSubnet (/26+), Standard SKU Public IP, and Basic+ SKU Bastion.
 resource bastionPip 'Microsoft.Network/publicIPAddresses@2024-05-01' = if (deployBastion) {
@@ -97,6 +110,10 @@ resource bastion 'Microsoft.Network/bastionHosts@2024-05-01' = if (deployBastion
   sku: {
     name: 'Basic'
   }
+  // FIXED (Audit #7): Bastion depends on networking module for AzureBastionSubnet
+  dependsOn: [
+    networking
+  ]
   properties: {
     ipConfigurations: [
       {
@@ -145,6 +162,42 @@ module aiFoundry 'modules/ai-foundry.bicep' = {
   }
 }
 
+// ---- RBAC: AI Search Managed Identity Roles (3 roles for multimodal RAG) ----
+// These are the three roles validated in DtestAI (lab_guide Section 8.3)
+// SECURITY (Audit #3): Roles are scoped to specific resources, not resourceGroup().
+
+// Reference the existing AI Services resource for scoped RBAC
+resource aiServicesRef 'Microsoft.CognitiveServices/accounts@2024-10-01' existing = {
+  name: aiServices.outputs.aiServicesName
+}
+
+// Reference the existing Storage Account for scoped RBAC
+resource storageAccountRef 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
+  name: aiFoundry.outputs.storageAccountName
+}
+
+// Role 1: Cognitive Services OpenAI User → scoped to AI Services resource (for embeddings + image verbalization)
+resource searchCogServicesRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployRbac) {
+  name: guid(aiServices.outputs.aiServicesId, aiSearch.outputs.searchServicePrincipalId, '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+  scope: aiServicesRef
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')
+    principalId: aiSearch.outputs.searchServicePrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// Role 2: Storage Blob Data Contributor → scoped to Storage Account (for multimodal image extraction output)
+resource searchStorageBlobRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (deployRbac) {
+  name: guid(aiFoundry.outputs.storageAccountId, aiSearch.outputs.searchServicePrincipalId, 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+  scope: storageAccountRef
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+    principalId: aiSearch.outputs.searchServicePrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 // ---- Outputs ----
 // These outputs are consumed by the post-deployment PowerShell scripts
 
@@ -163,6 +216,11 @@ output gatewayVmName string = gatewayVm.outputs.vmName
 output gatewayVmPublicIp string = gatewayVm.outputs.vmPublicIp
 output gatewayVmPrivateIp string = gatewayVm.outputs.vmPrivateIp
 
+// SUSE VM (data loading)
+output suseVmName string = suseVm.outputs.vmName
+output suseVmPublicIp string = suseVm.outputs.vmPublicIp
+output suseVmPrivateIp string = suseVm.outputs.vmPrivateIp
+
 // Bastion (ADDED: for secure RDP access)
 output bastionName string = deployBastion ? bastion.name : 'not-deployed'
 
@@ -178,3 +236,5 @@ output aiServicesEndpoint string = aiServices.outputs.aiServicesEndpoint
 // AI Foundry
 output aiHubName string = aiFoundry.outputs.aiHubName
 output aiProjectName string = aiFoundry.outputs.aiProjectName
+output storageAccountName string = aiFoundry.outputs.storageAccountName
+output keyVaultName string = aiFoundry.outputs.keyVaultName

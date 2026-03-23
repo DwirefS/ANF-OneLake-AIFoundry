@@ -12,9 +12,9 @@ param prefix string
 @description('ANF delegated subnet resource ID')
 param anfSubnetId string
 
-@description('Capacity pool size in TiB (minimum 2)')
-@minValue(2)
-param poolSizeTiB int = 2
+@description('Capacity pool size in TiB (minimum 1 for Flexible, minimum 2 for Standard)')
+@minValue(1)
+param poolSizeTiB int = 1
 
 @description('Volume quota in GiB')
 param volumeQuotaGiB int = 100
@@ -32,8 +32,9 @@ resource capacityPool 'Microsoft.NetApp/netAppAccounts/capacityPools@2024-07-01'
   name: '${prefix}-pool'
   location: location
   properties: {
-    serviceLevel: 'Standard'
+    serviceLevel: 'Flexible'
     size: poolSizeTiB * 1099511627776 // Convert TiB to bytes
+    qosType: 'Manual'
   }
 }
 
@@ -44,8 +45,9 @@ resource volume 'Microsoft.NetApp/netAppAccounts/capacityPools/volumes@2024-07-0
   location: location
   properties: {
     creationToken: 'anf-finance-vol'
-    serviceLevel: 'Standard'
+    serviceLevel: 'Flexible'
     subnetId: anfSubnetId
+    throughputMibps: 128
     usageThreshold: volumeQuotaGiB * 1073741824 // Convert GiB to bytes
     // ADDED: Lab Lesson 11 — Object REST API requires Standard network features (Basic causes silent bucket creation failures)
     // ORIGINAL: networkFeatures not specified (defaults to 'Basic')

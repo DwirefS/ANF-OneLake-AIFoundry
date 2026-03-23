@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice INV-8821 - Contoso Cloud Services</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; color: #333; }
+        .invoice-header { margin-bottom: 30px; border-bottom: 2px solid #0066cc; padding-bottom: 20px; }
+        .company-info { float: left; }
+        .invoice-title { float: right; font-size: 24px; font-weight: bold; color: #0066cc; }
+        .clearfix { clear: both; }
+        .section { margin: 20px 0; }
+        table { width: 100%; border-collapse: collapse; }
+        th { background-color: #f0f0f0; border: 1px solid #ddd; padding: 10px; text-align: left; font-weight: bold; }
+        td { border: 1px solid #ddd; padding: 10px; }
+        .total-row { background-color: #e6f2ff; font-weight: bold; }
+        .footer { margin-top: 30px; font-size: 12px; color: #666; border-top: 1px solid #ddd; padding-top: 20px; }
+        .amount { text-align: right; }
+    </style>
+</head>
+<body>
+    <div class="invoice-header">
+        <div class="company-info">
+            <h2>Contoso Cloud Services</h2>
+            <p>123 Innovation Drive<br>Seattle, WA 98101<br>Phone: (206) 555-0100</p>
+        </div>
+        <div class="invoice-title">INVOICE</div>
+        <div class="clearfix"></div>
+    </div>
+
+    <div class="section">
+        <div style="float: left; width: 45%;">
+            <h4>Bill To:</h4>
+            <p>Capital Markets Financial Group<br>1200 Market Street, Suite 400<br>San Francisco, CA 94103<br>United States</p>
+        </div>
+        <div style="float: right; width: 45%;">
+            <table style="border: none;">
+                <tr><td style="border: none;"><strong>Invoice Number:</strong></td><td style="border: none; text-align: right;">INV-8821</td></tr>
+                <tr><td style="border: none;"><strong>Invoice Date:</strong></td><td style="border: none; text-align: right;">March 15, 2026</td></tr>
+                <tr><td style="border: none;"><strong>PO Number:</strong></td><td style="border: none; text-align: right;">PO-2026-0193</td></tr>
+                <tr><td style="border: none;"><strong>Due Date:</strong></td><td style="border: none; text-align: right;">April 14, 2026</td></tr>
+                <tr><td style="border: none;"><strong>Payment Terms:</strong></td><td style="border: none; text-align: right;">Net 30</td></tr>
+            </table>
+        </div>
+        <div class="clearfix"></div>
+    </div>
+
+    <div class="section">
+        <h3>Services Rendered</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Description</th>
+                    <th style="width: 100px;">Quantity</th>
+                    <th style="width: 100px;">Unit Price</th>
+                    <th style="width: 100px;" class="amount">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Azure Infrastructure Consulting Services - Senior Architecture Review and Design Implementation</td>
+                    <td>40 hours</td>
+                    <td class="amount">$311.25</td>
+                    <td class="amount">$12,450.00</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="3" style="text-align: right;">Subtotal:</td>
+                    <td class="amount">$12,450.00</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="3" style="text-align: right;">Tax (0%):</td>
+                    <td class="amount">$0.00</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="3" style="text-align: right;">Total Amount Due:</td>
+                    <td class="amount">$12,450.00</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="section">
+        <h4>Payment Instructions</h4>
+        <p>
+            <strong>Payment Terms:</strong> Net 30 days from invoice date<br>
+            <strong>Bank Transfer:</strong> Contoso Cloud Services<br>
+            Bank Name: First Technology Bank<br>
+            Account Number: 9876543210<br>
+            Routing Number: 121000248<br>
+            Swift Code: FTBKUS33<br>
+            Reference: Invoice INV-8821 / PO-2026-0193
+        </p>
+    </div>
+
+    <div class="section">
+        <h4>Project Details</h4>
+        <p>
+            <strong>Engagement Period:</strong> March 1-15, 2026<br>
+            <strong>Service Type:</strong> Azure Infrastructure Consulting<br>
+            <strong>Deliverables:</strong> Cloud architecture design document, infrastructure optimization recommendations, and implementation support for hybrid cloud environment setup.<br>
+            <strong>Resource Allocation:</strong> 1 Senior Solutions Architect (40 billable hours)<br>
+            <strong>Project Reference:</strong> CMFG-AZ-2026-Q1
+        </p>
+    </div>
+
+    <div class="footer">
+        <p>Thank you for your business. For questions regarding this invoice, please contact our Finance Department at invoices@contosocloudservices.com or (206) 555-0100 ext. 5050.</p>
+        <p>This invoice is valid and binding upon electronic transmission. Contoso Cloud Services retains all rights to services provided.</p>
+    </div>
+</body>
+</html>
