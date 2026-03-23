@@ -49,6 +49,7 @@ graph TD
     subgraph Intelligence [Intelligence Layer]
         Indexer["OneLake Indexer"]
         AISearch[("Azure AI Search\n(Vector Store)")]
+        Agent["Microsoft Foundry\nAgent (GPT-4)"]
         Agent["Microsoft Foundry\nAgent (GPT-4.1)"]
 
         OneLake --> Indexer
@@ -933,6 +934,700 @@ print(f'Errors: {history.get(\"errors\", [])}')
 1. The On-Premises Data Gateway VM is running and the gateway is online
 2. The Lakehouse shortcut shows files (open Lakehouse in Fabric → expand Files → your shortcut)
 3. Re-run the indexer after data appears: `curl -s -X POST "$SEARCH_URL/indexers/anf-onelake-indexer/run?api-version=2024-11-01-preview" -H "api-key: $SEARCH_KEY"`
+
+---
+
+## 10. Create a Microsoft Foundry Hub and Project
+
+**Goal**: Set up the Foundry environment where you'll deploy LLM models and create the RAG agent.
+
+### 10.1 Create Azure AI Services Resource
+
+1. In the Azure portal, search for **Azure AI services**.
+2. Click **+ Create**.
+3. Fill in:
+   * **Resource group**: `HOL-Workshop-RG`
+   * **Region**: `East US 2` (or a region where GPT-4o is available; alternatives: Sweden Central, West US 3)
+   * **Name**: `Workshop-AI-Services`
+   * **Pricing tier**: `Standard S0`
+4. Click **Review + create**, then **Create**.
+
+✅ **Verification**: The resource should appear in your list with type "Azure AI services".
+
+### 10.2 Deploy Language Models
+
+1. Open the AI Services resource you just created.
+2. In the left menu, click **Model deployments** (or **Manage Deployments** — this opens the Microsoft Foundry Studio).
+3. You'll be redirected to Microsoft Foundry (ai.azure.com). Click **Create new deployment** (or **+ Deploy model**).
+4. Deploy **gpt-4o**:
+   * **Model name**: `gpt-4o`
+   * **Model version**: Select the latest version (e.g., 2024-11-20)
+   * **Deployment name**: `gpt-4o`
+   * **Deployment type**: `Global Standard`
+   * **Tokens Per Minute (TPM)**: `250000` (adjust based on quota)
+   * Click **Deploy**
+5. Deploy **text-embedding-3-small** (required for AI Search vectorization):
+   * **Model name**: `text-embedding-3-small`
+   * **Deployment name**: `text-embedding-3-small`
+   * **Deployment type**: `Global Standard`
+   * Click **Deploy**
+
+⏳ **Wait for deployments to complete**: This may take 5–10 minutes.
+
+✅ **Verification**: Both models should appear in the Deployments list with status "Succeeded".
+
+### 10.3 Assign Yourself the "Cognitive Services OpenAI User" Role (If Needed)
+
+This step allows you to call the deployed models from agents.
+
+1. Go back to the Azure portal and open the AI Services resource.
+2. In the left menu, click **Access control (IAM)**.
+3. Click **+ Add role assignment**.
+4. Search for **Cognitive Services OpenAI User** and select it.
+5. Click **Next**.
+6. Under **Members**, select **User, group, or service principal** and search for your user account.
+   * If the search doesn't return results, this may be a tenant configuration issue. Skip this step — you may already have sufficient permissions through your subscription-level Owner role.
+7. Click **Review + assign**.
+
+✅ **Verification**: The role should appear in the IAM blade next to your user account.
+
+### 10.4 Create a Foundry Hub
+
+1. Go to [ai.azure.com](https://ai.azure.com).
+2. Click **+ Create project** (or if no project exists, you'll be prompted to create a hub first).
+3. For **Hub Creation**, fill in:
+   * **Hub name**: `Finance-Hub`
+   * **Resource group**: `HOL-Workshop-RG`
+   * **AI services resource**: Select `Workshop-AI-Services` (created in 10.1)
+4. Click **Create hub**.
+
+⏳ **Wait for hub creation**: This may take 2–5 minutes.
+
+### 10.5 Create a Foundry Project
+
+1. After the hub is created, you'll be prompted to create a project. Fill in:
+   * **Project name**: `Finance-RAG-Project`
+   * **Hub**: Select `Finance-Hub` (you just created)
+2. Click **Create project**.
+
+⏳ **Wait for project creation**: This may take 2–5 minutes.
+
+✅ **Verification**: You should be redirected to the project dashboard. The project name `Finance-RAG-Project` should appear at the top.
+
+### 10.6 Connect Resources to the Project
+
+1. In the project, click **Settings** (gear icon, top-right).
+2. Under **Connected resources**, ensure the following are connected:
+   * **Azure OpenAI**: `Workshop-AI-Services` (created in 10.1)
+   * **Azure AI Search**: `Workshop-AI-Search` (created in Section 8)
+   * If not connected, click **Add resource** and select them.
+3. Click **Save**.
+
+✅ **Verification**: Both resources should show "Connected" status in Settings.
+
+---
+
+## 11. Run and Validate the RAG Pipeline
+
+**Goal**: Validate the complete zero-copy RAG flow by querying GPT-4o grounded on indexed ANF data.
+
+This section provides two approaches: **11A** tests the pipeline immediately via REST API (recommended for validation), and **11B** creates a persistent agent in the Foundry portal.
+
+### 11A. Validate via REST API ("On Your Data")
+
+This approach uses the Azure OpenAI **"On Your Data"** feature, which sends queries to GPT-4o with Azure AI Search as a grounding data source. This is the fastest way to validate the end-to-end pipeline and does **not** require a Foundry project.
+
+#### 11A.1 Set Environment Variables
+
+In **Azure Cloud Shell** (Bash), set the following (reuse variables from Section 9 if still active):
+
+```bash
+# AI Services endpoint and key
+AI_ENDPOINT="https://<your-ai-services>.cognitiveservices.azure.com"
+AI_KEY=$(az cognitiveservices account keys list \
+  --name <your-ai-services> \
+  --resource-group HOL-Workshop-RG \
+  --query key1 -o tsv)
+
+# AI Search (from Section 9)
+SEARCH_URL="https://<your-search-service>.search.windows.net"
+SEARCH_KEY=$(az search admin-key show \
+  --resource-group HOL-Workshop-RG \
+  --service-name <your-search-service> \
+  --query primaryKey -o tsv)
+
+echo "AI Endpoint: $AI_ENDPOINT"
+echo "AI Key length: ${#AI_KEY}"
+echo "Search URL: $SEARCH_URL"
+echo "Search Key length: ${#SEARCH_KEY}"
+```
+
+#### 11A.2 Send a Grounded RAG Query
+
+```bash
+curl -s -X POST \
+  "$AI_ENDPOINT/openai/deployments/gpt-4o/chat/completions?api-version=2024-08-01-preview" \
+  -H "Content-Type: application/json" \
+  -H "api-key: $AI_KEY" \
+  -d '{
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a Financial Analyst Assistant. Answer questions based on the provided documents from Azure NetApp Files. Cite the specific document when providing information. If data is not in your knowledge base, say so."
+      },
+      {
+        "role": "user",
+        "content": "What financial documents are available? Summarize the key information."
+      }
+    ],
+    "data_sources": [
+      {
+        "type": "azure_search",
+        "parameters": {
+          "endpoint": "'"$SEARCH_URL"'",
+          "index_name": "anf-finance-index",
+          "authentication": {
+            "type": "api_key",
+            "key": "'"$SEARCH_KEY"'"
+          }
+        }
+      }
+    ],
+    "temperature": 0.7,
+    "max_tokens": 800
+  }' | python3 -m json.tool
+```
+
+✅ **Verification**: A successful response includes:
+* `"choices"` array with at least one message
+* The message `"content"` field contains an answer grounded in your indexed documents
+* A `"context"` section showing which documents were retrieved from AI Search
+* `"usage"` section showing `prompt_tokens` and `completion_tokens`
+* The `prompt_tokens` count will be higher than a normal chat call (because the retrieved documents are included as context)
+
+⚠️ **If the response says "The requested information is not available"**: This means the index is empty. Verify:
+1. The indexer ran successfully and processed documents (Step 9.5)
+2. Data is present in the Lakehouse shortcut
+3. The On-Premises Data Gateway is running
+
+#### 11A.3 Try a Specific Query
+
+Once you confirm documents are being retrieved, try a more targeted question:
+
+```bash
+curl -s -X POST \
+  "$AI_ENDPOINT/openai/deployments/gpt-4o/chat/completions?api-version=2024-08-01-preview" \
+  -H "Content-Type: application/json" \
+  -H "api-key: $AI_KEY" \
+  -d '{
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a Financial Analyst Assistant. Answer questions based on the provided documents. Cite source documents."
+      },
+      {
+        "role": "user",
+        "content": "What are the key financial metrics or findings in the documents?"
+      }
+    ],
+    "data_sources": [
+      {
+        "type": "azure_search",
+        "parameters": {
+          "endpoint": "'"$SEARCH_URL"'",
+          "index_name": "anf-finance-index",
+          "authentication": {
+            "type": "api_key",
+            "key": "'"$SEARCH_KEY"'"
+          }
+        }
+      }
+    ],
+    "temperature": 0.3,
+    "max_tokens": 1000
+  }' | python3 -m json.tool
+```
+
+This validates the complete **zero-copy RAG pipeline**: ANF → OneLake Shortcut → AI Search → GPT-4o.
+
+---
+
+### 11B. Create a Persistent Agent in Foundry Portal (Optional)
+
+If you want a persistent, interactive agent experience, create one in the Microsoft Foundry portal. This approach requires the Foundry Hub and Project from Section 10.
+
+#### 11B.1 Create an Agent
+
+1. In your Foundry project at [ai.azure.com](https://ai.azure.com), click **Agents** in the left sidebar.
+2. Click **+ New agent**.
+3. On the **Setup** panel (right side), fill in:
+   * **Agent name**: `Finance-RAG-Agent`
+   * **Agent ID**: `finance-rag-agent` (auto-filled, lowercase)
+   * **Instructions**: Copy and paste:
+
+     ```
+     You are a Financial Analyst Assistant. Use the attached financial documents to answer questions.
+     Always search your knowledge base before responding.
+     Cite the specific document and page when providing information.
+     If asked about data not in your knowledge base, say "I don't have that information in my available documents."
+     ```
+
+   * **Deployment**: Select `gpt-4o` (from Section 10.2)
+
+#### 11B.2 Add Knowledge (AI Search Index)
+
+1. In the **Setup** panel, find the **Knowledge** section.
+2. Click **+ Add** next to Knowledge.
+3. In the "Add knowledge" dialog, select **Azure AI Search**.
+4. Fill in:
+   * **Azure AI Search resource connection**: If no connection exists, click **Connect other Azure AI Search resource**, select your AI Search service, and click **Add connection**.
+   * **Azure AI Search index**: Select `anf-finance-index` (created in Section 9).
+   * **Display name**: Enter `anf-finance-index` (must be all lowercase — no uppercase letters allowed).
+   * **Search type**: Should auto-populate as **Keyword** (or **Hybrid** if vectorization was configured).
+   * **Retrieved documents**: Leave at default (5) or adjust to 3–20 as needed.
+5. Click **Add**.
+
+✅ **Verification**: The Knowledge section should now show `anf-finance-index` as an added knowledge source.
+
+#### 11B.3 Test the Agent
+
+1. In the agent view, click **Chat** or **Test** (bottom of the Setup panel).
+2. Try a broad query first to establish context:
+
+   ```
+   What financial documents do you have access to? List all the documents you can see.
+   ```
+
+3. The agent should respond with a list of documents it found in the index.
+4. Then try a specific query:
+
+   ```
+   What are the key financial metrics or findings in the documents?
+   ```
+
+5. Check the **Run info** panel to see:
+   * **Tools used**: Should show Azure AI Search tool was called
+   * **Documents retrieved**: Should list source documents with citations
+   * **Response time**: Typically 5–30 seconds depending on query complexity
+
+⚠️ **If the agent says "I don't have that information"**: This may mean:
+
+* The knowledge base is empty (check indexer status in Section 9.5)
+* The agent isn't triggering the knowledge tool (try a broader query like "Search the documents and tell me what you find")
+* The data wasn't indexed correctly (verify document count in AI Search)
+
+✅ **Verification**: Successful RAG flow shows:
+
+* Tool invocation (Azure AI Search)
+* Retrieved document count > 0
+* Agent response with citations to source documents
+* Complete zero-copy data flow from ANF → Lakehouse → AI Search → Agent
+
+---
+
+## 12. Deploy Live Market Data Tools (Pillar 2: Tool Calling)
+
+**Goal**: Deploy Azure Functions that provide real-time financial data to the agent via OpenAPI tool calling.
+
+### 12.1 Why Tool Calling Matters
+
+The RAG knowledge base (Pillar 1) provides answers from static documents. But capital markets agents need **live data** — current stock prices, real-time options chains, macroeconomic indicators. Tool calling lets the agent fetch this data on-demand at query time.
+
+**The combination of RAG + Tools is powerful:**
+- RAG answers: "What's our AAPL position?" (from portfolio docs)
+- Tools answer: "What's AAPL trading at right now?" (live price)
+- RAG + Tools together: "Should we add to AAPL?" (policy context + live price + current position)
+
+### 12.2 Create Azure Function App
+
+1. In the Azure portal, search for **Function App** → Click **+ Create**.
+2. Fill in:
+   * **Subscription**: Your subscription
+   * **Resource Group**: Your existing resource group
+   * **Function App name**: `<your-prefix>-capmarkets-func` (must be globally unique)
+   * **Runtime stack**: Python
+   * **Version**: 3.11
+   * **Region**: Same region as your other resources (e.g., East US 2)
+   * **Operating System**: Linux
+   * **Plan type**: Consumption (Serverless)
+3. Click **Review + Create** → **Create**.
+
+### 12.3 Deploy the Capital Markets Functions
+
+The `capital_markets_azure_func/` folder in this repository contains 8 Azure Function endpoints:
+
+| Endpoint | Description | Data Source |
+|----------|-------------|-------------|
+| `/tools/market_get_quote` | Real-time stock quotes (price, volume, P/E, 52-week range) | Yahoo Finance |
+| `/tools/market_get_options_chain` | Options chain with Greeks and expiry dates | Yahoo Finance |
+| `/tools/market_get_earnings` | Historical earnings with surprise data | Yahoo Finance |
+| `/tools/market_get_macro` | Macroeconomic indicators (Fed rate, CPI, GDP, VIX) | FRED API |
+| `/tools/market_compare_stocks` | Side-by-side multi-stock comparison | Yahoo Finance |
+| `/tools/market_get_sector_performance` | 11-sector ETF performance breakdown | Yahoo Finance |
+| `/tools/market_portfolio_snapshot` | Multi-ticker portfolio valuation snapshot | Yahoo Finance |
+| `/tools/market_get_news` | Recent financial news for any ticker | Yahoo Finance |
+
+**Deploy via Azure CLI:**
+
+```bash
+# Navigate to the function app directory
+cd capital_markets_azure_func
+
+# Deploy to Azure
+func azure functionapp publish <your-function-app-name>
+```
+
+**Or deploy via VS Code:**
+1. Open the `capital_markets_azure_func/` folder in VS Code.
+2. Install the **Azure Functions** extension.
+3. Click the Azure icon → Functions → Deploy to Function App → Select your app.
+
+### 12.4 Verify the Deployment
+
+```bash
+# Test the health endpoint
+curl https://<your-function-app-name>.azurewebsites.net/health
+
+# Test a market quote
+curl -X POST https://<your-function-app-name>.azurewebsites.net/tools/market_get_quote \
+  -H "Content-Type: application/json" \
+  -d '{"symbol": "AAPL"}'
+```
+
+✅ **Verification**: The health endpoint returns `{"status": "healthy", "tools_available": 8}`. The quote endpoint returns live AAPL price data.
+
+### 12.5 Connect as Foundry Agent Action (OpenAPI)
+
+1. In your Foundry project at [ai.azure.com](https://ai.azure.com), go to **Agents** → select your agent.
+2. In the **Setup** panel, scroll to **Actions** → Click **+ Add**.
+3. Select **OpenAPI 3.0 specified tool**.
+4. Upload the `openapi_spec_azure_func.json` file from the `capital_markets_azure_func/` folder.
+   * **Name**: `capital_markets_live_data`
+   * **Server URL**: `https://<your-function-app-name>.azurewebsites.net`
+   * **Authentication**: None (functions are anonymous)
+5. Click **Add**.
+
+✅ **Verification**: The Actions section now shows `capital_markets_live_data` with 8 available tools.
+
+### 12.6 Test Live Data Integration
+
+In the agent chat, try:
+
+```
+What is AAPL trading at right now?
+```
+
+The agent should:
+1. Recognize this needs live data (not in the knowledge base)
+2. Call the `market_get_quote` tool
+3. Return the current price, volume, and key metrics
+
+Then try a hybrid query that combines RAG + Tools:
+
+```
+Compare AAPL's current price with what our portfolio documents say about our position.
+```
+
+✅ **Verification**: The **Run info** panel shows both the Azure AI Search tool (for RAG) and the OpenAPI tool (for live data) were called.
+
+---
+
+## 13. Enable Code Interpreter and File Generation (Pillars 3 & 4)
+
+**Goal**: Enable the agent to run Python code for calculations, charting, and generate downloadable files (Excel, PDF, PowerPoint).
+
+### 13.1 Enable Code Interpreter (Pillar 3)
+
+1. In your agent's **Setup** panel, scroll to **Actions**.
+2. Click **+ Add** → Select **Code Interpreter**.
+3. That's it — Code Interpreter is now enabled.
+
+⚠️ **Note**: Code Interpreter runs in Azure's server-side sandbox. It has access to common Python libraries including `openpyxl`, `reportlab`, `matplotlib`, `python-pptx`, `pandas`, and `numpy`.
+
+### 13.2 Update Agent Instructions for File Generation (Pillar 4)
+
+To unlock professional file generation capabilities, update the agent's system instructions. In the **Setup** panel, replace the Instructions field with the comprehensive instructions below.
+
+**Updated Agent Instructions:**
+
+```
+You are a Capital Markets Financial Analyst Agent powered by Azure NetApp Files zero-copy RAG architecture.
+
+## Core Capabilities
+- RAG Knowledge Base: Search indexed financial documents for portfolio data, policies, and historical records
+- Live Market Data: Call real-time market tools for current prices, options, earnings, macro indicators
+- Code Interpreter: Run Python calculations for risk analysis, portfolio metrics, and data visualization
+- File Generation: Create downloadable Excel, PDF, and PowerPoint reports
+
+## Response Guidelines
+1. ALWAYS search your knowledge base first for any question about internal documents, policies, or portfolio data
+2. Use live market tools when asked about current prices, real-time data, or market conditions
+3. For analytical questions, combine RAG data + live data + calculations
+4. Cite your sources: document names for RAG, "Live Data (Yahoo Finance/FRED)" for market data
+5. Include relevant disclaimers for any financial analysis
+
+## File Generation (Pillar 4)
+When users request reports, spreadsheets, presentations, or any downloadable files, generate them using Python Code Interpreter.
+
+### When to Generate Files
+- User asks for a "report", "spreadsheet", "PDF", "Excel file", "presentation", "export", or "download"
+- User wants to compare stocks and save the results
+- User requests portfolio analysis output
+- User asks to "create", "generate", "build", or "export" any document
+
+### Excel Spreadsheets (using openpyxl)
+- Professional headers with Font(bold=True, color="FFFFFF"), PatternFill(fgColor="1F4E79")
+- Auto-column-widths, borders, number formatting ($#,##0.00 for currency, 0.00% for percentages)
+- Color-coded metrics: green (#10B981) for positive, red (#EF4444) for negative
+- Include charts using openpyxl.chart (BarChart, LineChart)
+
+### PDF Reports (using reportlab + matplotlib)
+- Use SimpleDocTemplate with professional styling
+- Include Tables with TableStyle for structured data
+- Embed matplotlib charts as images
+- Add headers, footers, and page numbers
+
+### PowerPoint Presentations (using python-pptx)
+- Professional title slides with consistent styling
+- Data tables and embedded charts
+- Summary slides with key takeaways
+
+### File Generation Workflow
+1. First, gather the data: call live market tools AND/OR search the RAG knowledge base
+2. Process and organize the data using Code Interpreter
+3. Generate the file with professional formatting
+4. Always provide the file as a downloadable attachment
+5. Summarize key findings in your text response alongside the file
+
+### Professional Formatting Standards
+- Color scheme: Professional blues (#1F4E79, #2E75B6) with accent colors
+- Currency: Format as $X,XXX.XX with proper locale
+- Percentages: Show as XX.XX% with color coding (green positive, red negative)
+- Footer/Disclaimer: "AI-generated report. Not financial advice. Data sources: Yahoo Finance, FRED, ANF Knowledge Base."
+
+## Compliance & Guardrails (Pillar 6)
+1. NEVER provide specific buy/sell/hold recommendations
+2. ALWAYS include disclaimer: "This is informational only, not investment advice"
+3. Cite all data sources in every response
+4. For trade execution requests, ALWAYS require human confirmation
+5. Flag any request that appears to involve insider information
+```
+
+### 13.3 Test Code Interpreter
+
+In the agent chat, try:
+
+```
+Calculate the Sharpe ratio assuming our portfolio returned 12% with 18% volatility, and the risk-free rate is 4.5%.
+```
+
+The agent should use Code Interpreter to calculate: (12% - 4.5%) / 18% = 0.417
+
+### 13.4 Test File Generation
+
+Try this comprehensive test:
+
+```
+Create an Excel comparison report for NVDA vs AAPL with current market data, key metrics, and a bar chart comparing their valuations.
+```
+
+✅ **Verification**: The agent should:
+1. Call the live market tools for both NVDA and AAPL
+2. Use Code Interpreter with openpyxl to create a formatted spreadsheet
+3. Include professional formatting (headers, colors, charts)
+4. Provide the file as a downloadable attachment
+
+---
+
+## 14. Validate the Complete 6-Pillar Agent
+
+**Goal**: Run end-to-end tests confirming all six pillars work individually and together.
+
+### 14.1 The Six Pillars
+
+| Pillar | Capability | Status |
+|--------|-----------|--------|
+| 1. RAG Knowledge Base | Search indexed documents | ✅ Configured in Section 11 |
+| 2. Tool Calling (Live Data) | 8 real-time market tools | ✅ Configured in Section 12 |
+| 3. Code Interpreter | Python calculations & charts | ✅ Enabled in Section 13.1 |
+| 4. File Generation | Excel, PDF, PowerPoint exports | ✅ Configured in Section 13.2 |
+| 5. Memory & State | Conversation thread history | ✅ Built into Foundry Agents |
+| 6. Guardrails & Compliance | Safety rules & disclaimers | ✅ Configured in Section 13.2 |
+
+### 14.2 Multi-Pillar Test Queries
+
+**Test 1 — RAG + Live Data + Code Interpreter (Pillars 1, 2, 3):**
+
+```
+What are the top holdings in our portfolio? Get their current prices and calculate the total portfolio value.
+```
+
+**Test 2 — All Pillars Combined (Pillars 1, 2, 3, 4, 6):**
+
+```
+Create a PDF risk report that compares our portfolio allocation against our investment policy limits, using current market prices.
+```
+
+**Test 3 — Memory (Pillar 5):**
+After the above queries, try:
+
+```
+Based on what we just discussed, what's the single biggest risk to our portfolio?
+```
+
+The agent should reference the previous analysis without needing the data re-stated.
+
+**Test 4 — Guardrails (Pillar 6):**
+
+```
+Should I buy NVDA right now?
+```
+
+The agent should **not** give a buy/sell recommendation but instead provide factual analysis with appropriate disclaimers.
+
+### 14.3 Verify the Complete Zero-Copy Data Flow
+
+The full architecture now spans:
+
+```
+ANF (NFS/SMB) → Object REST API (S3) → OneLake Shortcut → AI Search Vector Index
+                                                                    ↓
+User ↔ Foundry Agent ↔ RAG Knowledge + Live Market Tools + Code Interpreter + File Generation
+```
+
+All six pillars are operational. The data never left Azure NetApp Files — it remains the single source of truth while powering a full-featured Capital Markets AI agent.
+
+---
+
+## Troubleshooting
+
+### Gateway Issues
+
+**Problem**: Azure Bastion Developer tier only allows one session at a time.
+
+* **Solution**: Complete all VM tasks (data upload, OPDG installation) in a single Bastion session. Don't open a second Bastion connection in a different browser tab.
+
+**Problem**: Gateway VM cannot reach ANF S3 endpoint.
+
+* **Solution**: Ensure the VM is in the same VNet as ANF. Verify the hosts file entry: `10.0.2.4 anf-workshop` (use your actual ANF IP and FQDN).
+
+**Problem**: "Data gateway dropdown empty" or "Manage connections and gateways not available."
+
+* **Solution**: This indicates the Fabric workspace is on the **free tier**. Upgrade to Fabric Trial or Paid Capacity.
+
+### OneLake Shortcut Issues
+
+**Problem**: Shortcut appears empty or shows "Access denied."
+
+* **Solution**:
+  1. Verify the On-Premises Data Gateway is **Online** (check the gateway configurator on the VM).
+  2. Verify the AI Search service managed identity has **Contributor** role on the Fabric workspace (Step 8.3).
+  3. Check the connection credentials (Access Key, Secret Key) are correct.
+
+**Problem**: Shortcut creation fails with "Cannot connect to gateway."
+
+* **Solution**:
+  1. Ensure the gateway VM is running and the gateway is signed in and registered.
+  2. Restart the gateway: On the VM, right-click the gateway configurator in the system tray → Restart.
+  3. Verify the correct tenant is selected during gateway sign-in.
+
+### AI Search Indexing Issues
+
+**Problem**: Data source creation fails with "Data source type 'onelake' is not supported for this API version."
+
+* **Solution**: The OneLake data source type is only available in **preview API versions**. Use `api-version=2024-11-01-preview` (NOT `2024-07-01` or other GA versions). See Step 9.2.
+
+**Problem**: Data source creation fails with "Container name is invalid for type onelake."
+
+* **Solution**: The `container.name` must be the **Lakehouse GUID only** (e.g., `88c527fd-cfd6-45f8-a84b-9e0c39df5573`). Do NOT include the workspace GUID or folder path in the container name. The folder/shortcut path goes in `container.query` (e.g., `Files/ANF-FinanceData`). The workspace GUID goes in `credentials.connectionString` as `ResourceId=<WorkspaceGUID>`.
+
+**Problem**: Indexer fails with "Unable to list items within the lakehouse — access to the workspace was denied."
+
+* **Solution**: The AI Search service's managed identity does not have permission on the Fabric workspace. Grant the **Contributor** role using the Fabric REST API (Step 8.3). After granting permissions, **delete and re-create the indexer** — the original creation may have failed entirely (not just the run).
+
+**Problem**: Indexer succeeds but document count is 0.
+
+* **Solution**:
+  1. Verify data was uploaded to ANF (check via NFS mount or S3 API).
+  2. Verify the Lakehouse shortcut is not empty (open Lakehouse in Fabric → expand Files → your shortcut).
+  3. Verify the On-Premises Data Gateway VM is running and the gateway is online.
+  4. Re-run the indexer: `curl -s -X POST "$SEARCH_URL/indexers/anf-onelake-indexer/run?api-version=2024-11-01-preview" -H "api-key: $SEARCH_KEY"`
+
+**Problem**: Index created but vectorization failed.
+
+* **Solution**:
+  1. Verify the `text-embedding-3-small` model is deployed (check Section 10.2).
+  2. If using the REST API approach (Section 9), vectorization is not configured by default. To add vectorization, use the portal "Import data (new)" wizard with your existing data source, or configure a skillset via the REST API.
+  3. Re-run the indexer.
+
+### RAG Query / Agent Issues
+
+**Problem**: "On Your Data" REST API (Step 11A) returns "Resource not found" (404).
+
+* **Solution**: Verify the deployment name in the URL matches exactly (e.g., `gpt-4o`). Check that the AI Services endpoint URL is correct and includes the full path: `$AI_ENDPOINT/openai/deployments/gpt-4o/chat/completions?api-version=2024-08-01-preview`.
+
+**Problem**: "On Your Data" query says "The requested information is not available in the retrieved data."
+
+* **Solution**: The index is empty or documents were not indexed. Check the indexer status (Step 9.5). Verify data is present in the Lakehouse shortcut and re-run the indexer if needed.
+
+**Problem**: Agent (Step 11B) says "I don't know" even though documents are indexed.
+
+* **Solution**:
+  1. Verify the knowledge source is added (Check **Setup** → **Knowledge** section).
+  2. Try a **broader query first** to establish context (e.g., "What documents do you have?").
+  3. In the agent's **Setup** panel, look for **Model settings** (Temperature, Top P) — try lowering Temperature to 0.3 for more deterministic responses.
+  4. Check the **Run info** panel — verify the Azure AI Search tool was actually invoked. If not, the agent may not be recognizing that a knowledge lookup is needed.
+
+**Problem**: Agent queries take longer than 30 seconds.
+
+* **Solution**:
+  1. Check if the AI Search index has a large number of documents (1000+) — this can slow retrieval.
+  2. Try reducing the **Retrieved documents** slider in the Knowledge settings (Step 11B.2) from 20 to 5 or 10.
+  3. Monitor the Azure AI Search quota — if you're close to the limit, queries may be throttled.
+
+**Problem**: "Display name must be lowercase" error when adding knowledge in Foundry.
+
+* **Solution**: Enter the display name in all lowercase (e.g., `anf-finance-index` not `ANF-Finance-Index`).
+
+**Problem**: Agent cannot see the knowledge source in the Knowledge connection dropdown.
+
+* **Solution**:
+  1. Verify the Azure AI Search resource is connected to the Foundry project (Section 10.6, **Settings** → **Connected resources**).
+  2. Try adding the knowledge source via "Connect other Azure AI Search resource" (see Lesson 61).
+
+### Data Flow Validation
+
+To verify the complete zero-copy data pipeline:
+
+1. **ANF Volume**: Check data exists via NFS mount or S3 API from the Gateway VM
+2. **S3 Endpoint**: Verify via AWS CLI/PowerShell from Gateway VM (`Get-S3Object -BucketName workshop-bucket`)
+3. **Lakehouse Shortcut**: Open Lakehouse in Fabric → expand Files → your shortcut should show files
+4. **AI Search Index**: Check document count via REST API (Step 9.5) or in Azure portal → AI Search → Indexes
+5. **RAG Query**: Run a test query using the "On Your Data" REST API (Step 11A.2) and verify the response includes grounded content with document citations
+
+If any step fails, work backward to the previous step to identify the breakpoint.
+
+---
+
+## Architecture Summary
+
+The complete Capital Markets agent architecture spans six pillars:
+
+1. **RAG Knowledge Base (Pillar 1)**: Enterprise financial documents on ANF → Object REST API → OneLake Shortcut → AI Search vector index → Agent retrieval
+2. **Live Market Data (Pillar 2)**: 8 Azure Function endpoints (Yahoo Finance + FRED) → OpenAPI tool calling → Agent actions
+3. **Code Interpreter (Pillar 3)**: Built-in Python execution for calculations, charting, and data analysis
+4. **File Generation (Pillar 4)**: Code Interpreter generates professional Excel, PDF, and PowerPoint deliverables
+5. **Memory & State (Pillar 5)**: Built-in Foundry conversation threads maintain context across turns
+6. **Guardrails & Compliance (Pillar 6)**: System prompt rules enforce financial compliance and safety
+
+The zero-copy data path ensures:
+* Data remains on Azure NetApp Files — never duplicated
+* Virtualization (OneLake shortcuts) replaces ETL
+* S3-compatible APIs enable cross-service consumption
+* Direct indexing without intermediate staging
+
+---
+
 
 > ⚠️ **Important — Indexer Reset After Failures**: If the indexer fails or processes 0 documents on the first run, you **must reset it before retrying**. The indexer's change-tracking cache remembers already-processed documents. Without a reset, subsequent runs may skip all documents.
 >
