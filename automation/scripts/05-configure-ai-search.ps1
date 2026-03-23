@@ -10,9 +10,6 @@ param(
     [Parameter(Mandatory)][string]$LakehouseId,
     [Parameter(Mandatory)][string]$AiServicesEndpoint,
     [Parameter(Mandatory)][string]$AiServicesKey,
-    # The shortcut path must include 'Files/' prefix for the OneLake indexer
-    # to correctly locate data inside the Lakehouse (lab_guide Section 9.2)
-    [string]$ShortcutPath = 'Files/anf_shortcut',
     [string]$IndexName = 'rag-workshop-index',
     [string]$ConfigsPath
 )
@@ -30,11 +27,15 @@ $searchHeaders = @{
     'Content-Type' = 'application/json'
 }
 
-$apiVersion = '2024-11-01-preview'   # Required for Document Intelligence Layout skill
+$apiVersion = '2024-11-01-preview'   # Required for OneLake data source type
 
 # --- Step 5.1: Create Data Source ---
 Write-Host "  Creating OneLake data source..." -ForegroundColor Yellow
 
+# OneLake data source configuration.
+# NOTE (DtestAI reference): Subfolder queries (e.g. 'Files/bucket-name') DO work
+# in some configurations. If your shortcut puts data in a subfolder, set
+# $ShortcutSubfolder accordingly. Otherwise leave empty to enumerate all Files/.
 $datasourceBody = @{
     name        = 'onelake-datasource'
     type        = 'onelake'
@@ -43,7 +44,7 @@ $datasourceBody = @{
     }
     container   = @{
         name  = $LakehouseId
-        query = $ShortcutPath
+        query = ''   # Set to 'Files/{subfolder}' if targeting a specific shortcut path
     }
 } | ConvertTo-Json -Depth 10
 
@@ -56,39 +57,48 @@ try {
     throw
 }
 
-# --- Step 5.2: Create Skillset (Document Intelligence + Vectorization) ---
-Write-Host "  Creating skillset with Document Intelligence + vectorization..." -ForegroundColor Yellow
+# --- Step 5.2: Create Index (MUST be before Skillset when using index projections) ---
+Write-Host "  Creating search index '$IndexName'..." -ForegroundColor Yellow
+
+$indexConfig = Get-Content (Join-Path $ConfigsPath 'ai-search-index.json') -Raw
+$indexConfig = $indexConfig -replace '\{INDEX_NAME\}', $IndexName
+$indexConfig = $indexConfig -replace '\{AI_SERVICES_ENDPOINT\}', ($AiServicesEndpoint -replace '/$', '')
+
+try {
+    Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexes/$IndexName`?api-version=$apiVersion" `
+        -Method Put -Headers $searchHeaders -Body $indexConfig
+    Write-Host "  Index created." -ForegroundColor Green
+} catch {
+    Write-Error "Failed to create index: $($_.Exception.Message)"
+    throw
+}
+
+# --- Step 5.3: Create Skillset (Standard Content Extraction + Vectorization) ---
+# NOTE: Index must exist before skillset because index projections reference
+#       the target index. The API validates the index exists on skillset creation.
+#
+# ARCHITECTURE DECISION (Session 12+ finding):
+#   Document Intelligence Layout skill does NOT work reliably with HTML invoices
+#   or plain-text files (CSV, TXT). It produces empty extractedContent for HTML
+#   and throws InvalidContent errors for CSV/TXT. Instead, we use the standard
+#   content extraction path: /document/content → SplitSkill → Embedding.
+#   The indexer's dataToExtract='contentAndMetadata' already strips HTML tags
+#   and extracts text, which the SplitSkill can chunk directly.
+Write-Host "  Creating skillset with standard content extraction + vectorization..." -ForegroundColor Yellow
 
 $skillsetBody = @{
     name        = 'rag-workshop-skillset'
-    description = 'Skillset with Document Intelligence Layout, text chunking, and vector embeddings'
+    description = 'Skillset: standard content extraction, text chunking, and vector embeddings'
     skills      = @(
-        # Skill 1: Document Intelligence Layout — Built-in Azure AI Search skill
-        # Extracts structured content (tables, key-value pairs, headings) as Markdown
-        # from PDFs, Office docs, images, and HTML. Uses the AI Services multi-service
-        # resource (already deployed via ai-services.bicep) — no external service needed.
-        @{
-            '@odata.type'       = '#Microsoft.Skills.Util.DocumentIntelligenceLayoutSkill'
-            name                = 'document-intelligence-layout'
-            description         = 'Extract structured content from documents using Document Intelligence Layout model'
-            context             = '/document'
-            outputMode          = 'oneToMany'
-            markdownHeaderDepth = 'h3'
-            inputs              = @(
-                @{ name = 'file_data'; source = '/document/file_data' }
-            )
-            outputs             = @(
-                @{ name = 'markdown_document'; targetName = 'extractedContent' }
-            )
-        }
-        # Skill 2: Split — Chunk the extracted content into pages for embedding
+        # Skill 1: Split — Chunk the extracted content into pages for embedding
+        # Uses /document/content (populated by indexer's contentAndMetadata extraction)
         @{
             '@odata.type' = '#Microsoft.Skills.Text.SplitSkill'
             name          = 'text-splitter'
-            description   = 'Split extracted text into chunks for vectorization'
-            context       = '/document/extractedContent/*'
+            description   = 'Split document content into chunks for vectorization'
+            context       = '/document'
             inputs        = @(
-                @{ name = 'text'; source = '/document/extractedContent/*' }
+                @{ name = 'text'; source = '/document/content' }
             )
             outputs       = @(
                 @{ name = 'textItems'; targetName = 'chunks' }
@@ -97,18 +107,18 @@ $skillsetBody = @{
             maximumPageLength = 2000
             pageOverlapLength = 500
         }
-        # Skill 3: Embedding — Generate vector representations for each chunk
+        # Skill 2: Embedding — Generate 3072-dimensional vector representations
         @{
             '@odata.type' = '#Microsoft.Skills.Text.AzureOpenAIEmbeddingSkill'
             name          = 'embedding'
             description   = 'Generate 3072-dimensional embeddings for each chunk'
-            context       = '/document/extractedContent/*/chunks/*'
+            context       = '/document/chunks/*'
             modelName     = 'text-embedding-3-large'
             resourceUri   = $AiServicesEndpoint
             apiKey        = $AiServicesKey
             deploymentId  = 'text-embedding-3-large'
             inputs        = @(
-                @{ name = 'text'; source = '/document/extractedContent/*/chunks/*' }
+                @{ name = 'text'; source = '/document/chunks/*' }
             )
             outputs       = @(
                 @{ name = 'embedding'; targetName = 'vector' }
@@ -124,17 +134,17 @@ $skillsetBody = @{
             @{
                 targetIndexName    = $IndexName
                 parentKeyFieldName = 'parent_id'
-                sourceContext      = '/document/extractedContent/*/chunks/*'
+                sourceContext      = '/document/chunks/*'
                 mappings           = @(
-                    @{ name = 'chunk'; source = '/document/extractedContent/*/chunks/*' }
-                    @{ name = 'vector'; source = '/document/extractedContent/*/chunks/*/vector' }
+                    @{ name = 'chunk'; source = '/document/chunks/*' }
+                    @{ name = 'vector'; source = '/document/chunks/*/vector' }
                     @{ name = 'title'; source = '/document/metadata_storage_name' }
                     @{ name = 'source_url'; source = '/document/metadata_storage_path' }
                 )
             }
         )
         parameters = @{
-            projectionMode = 'generatedKeyAsId'
+            projectionMode = 'skipIndexingParentDocuments'
         }
     }
 } | ConvertTo-Json -Depth 20
@@ -148,21 +158,6 @@ try {
     throw
 }
 
-# --- Step 5.3: Create Index ---
-Write-Host "  Creating search index '$IndexName'..." -ForegroundColor Yellow
-
-$indexConfig = Get-Content (Join-Path $ConfigsPath 'ai-search-index.json') -Raw
-$indexConfig = $indexConfig -replace '\{INDEX_NAME\}', $IndexName
-
-try {
-    Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexes/$IndexName`?api-version=$apiVersion" `
-        -Method Put -Headers $searchHeaders -Body $indexConfig
-    Write-Host "  Index created." -ForegroundColor Green
-} catch {
-    Write-Error "Failed to create index: $($_.Exception.Message)"
-    throw
-}
-
 # --- Step 5.4: Create Indexer ---
 Write-Host "  Creating indexer..." -ForegroundColor Yellow
 
@@ -172,10 +167,13 @@ $indexerBody = @{
     targetIndexName  = $IndexName
     skillsetName     = 'rag-workshop-skillset'
     parameters       = @{
+        maxFailedItems         = 10
+        maxFailedItemsPerBatch = 5
         configuration = @{
-            dataToExtract               = 'contentAndMetadata'
-            parsingMode                 = 'default'
-            allowSkillsetToReadFileData = $true    # Required: provides raw file bytes to Document Intelligence Layout skill
+            dataToExtract = 'contentAndMetadata'
+            # DtestAI reference uses parsingMode='text'. Use 'default' for HTML-heavy
+            # content (strips HTML tags), or 'text' if files are primarily plain text.
+            parsingMode   = 'default'
         }
     }
     fieldMappings = @(
@@ -221,9 +219,16 @@ do {
     Write-Host "    Indexer status: $execStatus ($elapsed`s)" -ForegroundColor Gray
 } while ($execStatus -eq 'inProgress' -and $elapsed -lt $maxWaitSeconds)
 
-if ($execStatus -eq 'success') {
-    $docCount = $status.lastResult.itemCount
-    Write-Host "  Indexer completed. Documents indexed: $docCount" -ForegroundColor Green
+if ($execStatus -in @('success', 'transientFailure')) {
+    $processed = $status.lastResult.itemsProcessed
+    $failed    = $status.lastResult.itemsFailed
+    Write-Host "  Indexer completed. Processed: $processed, Failed: $failed" -ForegroundColor Green
+    if ($failed -gt 0) {
+        Write-Host "  Some items failed (expected for CSV/TXT files). Check errors in portal." -ForegroundColor Yellow
+    }
+    # Verify index has documents
+    $docCount = Invoke-RestMethod -Uri "$SearchServiceEndpoint/indexes/$IndexName/docs/`$count?api-version=$apiVersion" -Headers $searchHeaders
+    Write-Host "  Index document count (chunks): $docCount" -ForegroundColor Cyan
 } else {
     Write-Warning "  Indexer status: $execStatus. Check Azure portal for details."
 }

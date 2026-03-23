@@ -2,7 +2,7 @@
 # ============================================================================
 # Zero-Copy RAG Workshop — Automated Deployment Orchestrator
 #
-# Deploys the complete ANF → OneLake → AI Search → AI Foundry Agent pipeline.
+# Deploys the complete ANF → OneLake → AI Search → Microsoft Foundry Agent pipeline.
 # Matches the validated architecture from DtestAI resource group and lab_guide.md.
 #
 # Prerequisites:
@@ -13,11 +13,21 @@
 #   - Fabric capacity (Trial or paid F2+)
 #
 # Usage:
-#   ./deploy.ps1 -SubscriptionId "xxx" -Location "eastus2" -VmAdminPassword (ConvertTo-SecureString "P@ss..." -AsPlainText) -UserObjectId "xxx" -TenantId "xxx" -ServicePrincipalAppId "xxx" -ServicePrincipalSecret "xxx" -FabricCapacityId "xxx"
+#   ./deploy.ps1 -SubscriptionId "xxx" -Location "eastus2" `
+#     -VmAdminPassword (ConvertTo-SecureString "P@ss..." -AsPlainText) `
+#     -UserObjectId "xxx" -TenantId "xxx" `
+#     -ServicePrincipalAppId "xxx" -ServicePrincipalSecret "xxx" `
+#     -FabricCapacityId "xxx" -DeployingUserUpn "user@tenant.onmicrosoft.com"
+#
+# MANUAL STEPS (script will pause and prompt):
+#   1. Gateway registration — RDP into Gateway VM, open OPDG app, sign in, register
+#   2. S3 connection creation — Fabric portal (on-prem gateway requires encrypted credentials)
+#   3. OneLake shortcut — auto-created if same user runs script + created connection;
+#      otherwise portal manual step with clear instructions
 #
 # Architecture deployed:
 #   ANF NFS Volume → Object REST API (S3) → On-Premises Data Gateway →
-#   Fabric OneLake Shortcut → AI Search Vectorized Index → AI Foundry Agent
+#   Fabric OneLake Shortcut → AI Search Vectorized Index → Microsoft Foundry Agent
 # ============================================================================
 
 [CmdletBinding()]
@@ -56,6 +66,9 @@ param(
     [Parameter(Mandatory, HelpMessage = 'Microsoft Fabric capacity ID')]
     [string]$FabricCapacityId,
 
+    [Parameter(Mandatory, HelpMessage = 'Deploying user UPN — org account (e.g., user@tenant.onmicrosoft.com). Must match the Fabric portal identity. NOT a guest UPN.')]
+    [string]$DeployingUserUpn,
+
     [Parameter(HelpMessage = 'Path to TLS certificate PEM file (auto-generated if not provided)')]
     [string]$CertificatePath,
 
@@ -79,7 +92,7 @@ Write-Host @"
 
   ╔══════════════════════════════════════════════════════════════════╗
   ║   Zero-Copy RAG — End-to-End Automated Deployment              ║
-  ║   ANF → Object API → OneLake → AI Search → AI Foundry Agent   ║
+  ║   ANF → Object API → OneLake → AI Search → Microsoft Foundry Agent   ║
   ║   Resource Group: $ResourceGroupName                           ║
   ╚══════════════════════════════════════════════════════════════════╝
 
@@ -129,11 +142,11 @@ if (-not $SkipInfrastructure) {
     )
 
     # Deploy Bicep — creates VNet, ANF, Gateway VM, SUSE VM, Bastion, AI Search,
-    # AI Services (with gpt-4.1 + text-embedding-3-large), AI Foundry Hub+Project,
+    # AI Services (with gpt-4.1 + text-embedding-3-large), Microsoft Foundry Hub+Project,
     # Key Vault, Storage Account, and RBAC role assignments
     Write-Host "  Deploying Bicep template (this may take 20-30 minutes)..." -ForegroundColor Yellow
     Write-Host "  Resources: VNet, ANF (Flexible 1TiB), Gateway VM, SUSE VM, Bastion," -ForegroundColor Gray
-    Write-Host "             AI Search (Basic), AI Services, AI Foundry Hub+Project" -ForegroundColor Gray
+    Write-Host "             AI Search (Basic), AI Services, Microsoft Foundry Hub+Project" -ForegroundColor Gray
 
     $deployment = az deployment group create `
         --resource-group $ResourceGroupName `
@@ -216,6 +229,9 @@ if (-not $SkipInfrastructure) {
     $aiHubName          = "${Prefix}-hub"
     $aiProjectName      = "${Prefix}-project"
     $suseVmName         = "${Prefix}-suse-vm"
+    $keyVaultName       = "${Prefix}-hub-kv"
+    # When skipping infra, resolve AI Search MI principal ID from existing resource
+    $searchPrincipalId  = az search service show --name $searchServiceName --resource-group $ResourceGroupName --query 'identity.principalId' -o tsv 2>$null
 }
 
 # ============================================================================
@@ -249,8 +265,12 @@ Write-Host "`n=== Step 3b: Storing bucket credentials in Key Vault ===" -Foregro
 
 if ($keyVaultName) {
     try {
-        az keyvault secret set --vault-name $keyVaultName --name 'anf-s3-access-key' --value $anfAccessKey --output none 2>$null
-        az keyvault secret set --vault-name $keyVaultName --name 'anf-s3-secret-key' --value $anfSecretKey --output none 2>$null
+        az keyvault secret set --vault-name $keyVaultName --name 'anf-bucket-access-key' --value $anfAccessKey --output none 2>$null
+        az keyvault secret set --vault-name $keyVaultName --name 'anf-bucket-secret-key' --value $anfSecretKey --output none 2>$null
+        az keyvault secret set --vault-name $keyVaultName --name 'anf-bucket-endpoint' --value $anfEndpoint --output none 2>$null
+        az keyvault secret set --vault-name $keyVaultName --name 'anf-bucket-ip' --value $anfIpAddress --output none 2>$null
+        az keyvault secret set --vault-name $keyVaultName --name 'sp-app-id' --value $ServicePrincipalAppId --output none 2>$null
+        az keyvault secret set --vault-name $keyVaultName --name 'sp-secret' --value $ServicePrincipalSecret --output none 2>$null
         Write-Host "  Credentials stored in Key Vault '$keyVaultName'." -ForegroundColor Green
     } catch {
         Write-Warning "  Could not store credentials in Key Vault. Store them manually."
@@ -442,7 +462,10 @@ if (-not $SkipFabric) {
         -AnfEndpoint $anfEndpoint `
         -AnfAccessKey $anfAccessKey `
         -AnfSecretKey $anfSecretKey `
-        -BucketName $bucketName
+        -BucketName $bucketName `
+        -DeployingUserUpn $DeployingUserUpn `
+        -SearchPrincipalId $searchPrincipalId `
+        -GatewayVmName $gatewayVmName
 
     $fabricWorkspaceId  = $fabricResult.WorkspaceId
     $fabricLakehouseId  = $fabricResult.LakehouseId
@@ -452,37 +475,8 @@ if (-not $SkipFabric) {
     $fabricLakehouseId  = Read-Host "Enter Fabric Lakehouse ID"
 }
 
-# ============================================================================
-# Step 6b: Assign Fabric Workspace Contributor to AI Search MI (RBAC Role 3)
-# ============================================================================
-if ($deployRbac -and $fabricWorkspaceId) {
-    Write-Host "`n=== Step 6b: Assigning Fabric Workspace Contributor to AI Search MI ===" -ForegroundColor Cyan
-
-    $fabricToken = az account get-access-token --resource "https://api.fabric.microsoft.com" --query accessToken -o tsv
-
-    $roleBody = @{
-        principal = @{
-            id   = $searchPrincipalId
-            type = 'ServicePrincipal'
-        }
-        role = 'Contributor'
-    } | ConvertTo-Json
-
-    try {
-        Invoke-RestMethod -Uri "https://api.fabric.microsoft.com/v1/workspaces/$fabricWorkspaceId/roleAssignments" `
-            -Method Post `
-            -Headers @{ 'Authorization' = "Bearer $fabricToken"; 'Content-Type' = 'application/json' } `
-            -Body $roleBody
-        Write-Host "  Fabric Workspace Contributor assigned to AI Search MI." -ForegroundColor Green
-    } catch {
-        if ($_.Exception.Response.StatusCode -eq 409) {
-            Write-Host "  Role already assigned." -ForegroundColor Green
-        } else {
-            Write-Warning "  Failed to assign Fabric role: $($_.Exception.Message)"
-            Write-Host "  Assign manually: AI Search MI → Fabric Workspace Contributor" -ForegroundColor Yellow
-        }
-    }
-}
+# NOTE: Step 6b (AI Search MI → Fabric Workspace Contributor) is now handled
+# inside 04-configure-fabric.ps1 via the -SearchPrincipalId parameter.
 
 # ============================================================================
 # Step 7: Configure Azure AI Search (Data Source, Skillset, Index, Indexer)
@@ -510,7 +504,7 @@ $searchResult = & "$scriptRoot/scripts/05-configure-ai-search.ps1" `
 $indexName = $searchResult.IndexName
 
 # ============================================================================
-# Step 8: Create AI Foundry Agent
+# Step 8: Create Microsoft Foundry Agent
 # ============================================================================
 $agentResult = & "$scriptRoot/scripts/06-configure-agent.ps1" `
     -AiServicesName $aiServicesName `
@@ -541,16 +535,21 @@ Write-Host @"
     ✅ Microsoft Fabric        — Workspace, Lakehouse, OneLake shortcut
     ✅ Azure AI Search         — Vectorized index (Document Intelligence + embeddings)
     ✅ Azure AI Services       — gpt-4.1 + text-embedding-3-large deployed
-    ✅ AI Foundry Hub+Project  — Key Vault + Storage Account auto-created
+    ✅ Microsoft Foundry Hub+Project  — Key Vault + Storage Account auto-created
     ✅ AI Agent                — Grounded on ANF data via AI Search RAG
     ✅ RBAC                    — 3 roles for AI Search MI + user OpenAI role
 
   Zero-Copy Data Flow:
     ANF (NFS) → Object REST API (S3) → OneLake Shortcut →
-    AI Search Vector Index → AI Foundry Agent (GPT-4.1)
+    AI Search Vector Index → Microsoft Foundry Agent (GPT-4.1)
+
+  Manual Steps Required During Deployment:
+    1. Gateway registration  — RDP via Bastion, open OPDG app, sign in, register
+    2. S3 connection creation — Fabric portal (on-prem gateway encryption limitation)
+    3. Connection ID entry    — Paste into script prompt to auto-create shortcut
 
   Next Steps:
-    1. Open Azure AI Foundry: https://ai.azure.com
+    1. Open Microsoft Foundry: https://ai.azure.com
     2. Navigate to project '$aiProjectName'
     3. Go to Agents → select '$($agentResult.AgentName)'
     4. Start chatting:

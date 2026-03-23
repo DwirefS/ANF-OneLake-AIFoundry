@@ -10,8 +10,8 @@
   },
   "servers": [
     {
-      "url": "https://<your-function-app-name>.azurewebsites.net",
-      "description": "Capital Markets Azure Functions endpoint"
+      "url": "https://dtestai-capmarkets-func.azurewebsites.net",
+      "description": "Capital Markets Azure Functions endpoint (DtestAI)"
     }
   ],
   "paths": {

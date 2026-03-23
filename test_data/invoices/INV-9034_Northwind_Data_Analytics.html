@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice INV-9034 - Northwind Data Analytics</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; color: #333; }
+        .invoice-header { margin-bottom: 30px; border-bottom: 2px solid #2d5f00; padding-bottom: 20px; }
+        .company-info { float: left; }
+        .invoice-title { float: right; font-size: 24px; font-weight: bold; color: #2d5f00; }
+        .clearfix { clear: both; }
+        .section { margin: 20px 0; }
+        table { width: 100%; border-collapse: collapse; }
+        th { background-color: #f0f0f0; border: 1px solid #ddd; padding: 10px; text-align: left; font-weight: bold; }
+        td { border: 1px solid #ddd; padding: 10px; }
+        .total-row { background-color: #e8f5e9; font-weight: bold; }
+        .footer { margin-top: 30px; font-size: 12px; color: #666; border-top: 1px solid #ddd; padding-top: 20px; }
+        .amount { text-align: right; }
+    </style>
+</head>
+<body>
+    <div class="invoice-header">
+        <div class="company-info">
+            <h2>Northwind Data Analytics</h2>
+            <p>456 Data Boulevard<br>New York, NY 10001<br>Phone: (212) 555-0200</p>
+        </div>
+        <div class="invoice-title">INVOICE</div>
+        <div class="clearfix"></div>
+    </div>
+
+    <div class="section">
+        <div style="float: left; width: 45%;">
+            <h4>Bill To:</h4>
+            <p>Capital Markets Financial Group<br>1200 Market Street, Suite 400<br>San Francisco, CA 94103<br>United States</p>
+        </div>
+        <div style="float: right; width: 45%;">
+            <table style="border: none;">
+                <tr><td style="border: none;"><strong>Invoice Number:</strong></td><td style="border: none; text-align: right;">INV-9034</td></tr>
+                <tr><td style="border: none;"><strong>Invoice Date:</strong></td><td style="border: none; text-align: right;">February 28, 2026</td></tr>
+                <tr><td style="border: none;"><strong>PO Number:</strong></td><td style="border: none; text-align: right;">PO-2026-0187</td></tr>
+                <tr><td style="border: none;"><strong>Due Date:</strong></td><td style="border: none; text-align: right;">April 14, 2026</td></tr>
+                <tr><td style="border: none;"><strong>Payment Terms:</strong></td><td style="border: none; text-align: right;">Net 45</td></tr>
+            </table>
+        </div>
+        <div class="clearfix"></div>
+    </div>
+
+    <div class="section">
+        <h3>Services Rendered</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Description</th>
+                    <th style="width: 120px;">Service Category</th>
+                    <th style="width: 100px;" class="amount">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>ML Pipeline Design and Architecture - Requirements analysis, pipeline framework design, data flow architecture, and integration planning</td>
+                    <td>Pipeline Design</td>
+                    <td class="amount">$8,500.00</td>
+                </tr>
+                <tr>
+                    <td>Model Training Pipeline Development and Deployment - Development of training algorithms, hyperparameter optimization, model validation, and staging deployment</td>
+                    <td>Model Training</td>
+                    <td class="amount">$12,250.00</td>
+                </tr>
+                <tr>
+                    <td>Production Deployment and Go-Live Support - Production environment setup, monitoring configuration, performance tuning, and 30-day post-launch support</td>
+                    <td>Production Deployment</td>
+                    <td class="amount">$8,000.00</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="2" style="text-align: right;">Subtotal:</td>
+                    <td class="amount">$28,750.00</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="2" style="text-align: right;">Tax (0%):</td>
+                    <td class="amount">$0.00</td>
+                </tr>
+                <tr class="total-row">
+                    <td colspan="2" style="text-align: right;">Total Amount Due:</td>
+                    <td class="amount">$28,750.00</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="section">
+        <h4>Payment Instructions</h4>
+        <p>
+            <strong>Payment Terms:</strong> Net 45 days from invoice date<br>
+            <strong>Bank Transfer:</strong> Northwind Data Analytics<br>
+            Bank Name: Capital Markets Bank<br>
+            Account Number: 5432109876<br>
+            Routing Number: 021000021<br>
+            Swift Code: CMRKUS33<br>
+            Reference: Invoice INV-9034 / PO-2026-0187
+        </p>
+    </div>
+
+    <div class="section">
+        <h4>Project Details</h4>
+        <p>
+            <strong>Engagement Period:</strong> January 15 - February 28, 2026<br>
+            <strong>Service Type:</strong> Machine Learning Pipeline Development<br>
+            <strong>Technology Stack:</strong> Python 3.9, TensorFlow 2.11, Apache Spark, AWS SageMaker<br>
+            <strong>Team Assignment:</strong> 2 ML Engineers, 1 Data Scientist, 1 DevOps Engineer<br>
+            <strong>Project Reference:</strong> CMFG-ML-2026-Q1<br>
+            <strong>Deliverables:</strong> Fully functional ML training pipeline with automated model validation, production-ready deployment, comprehensive documentation, and training materials for internal team.
+        </p>
+    </div>
+
+    <div class="section">
+        <h4>Milestones Completed</h4>
+        <ul>
+            <li>January 20, 2026: Architecture Design Review - APPROVED</li>
+            <li>February 5, 2026: Pipeline Development Checkpoint 1 - APPROVED</li>
+            <li>February 15, 2026: Model Training Implementation - APPROVED</li>
+            <li>February 25, 2026: Production Deployment Readiness - APPROVED</li>
+            <li>February 28, 2026: Final Delivery and Knowledge Transfer - APPROVED</li>
+        </ul>
+    </div>
+
+    <div class="footer">
+        <p>Thank you for your business. For questions regarding this invoice, please contact our Finance Department at billing@northwinddata.com or (212) 555-0200 ext. 3040.</p>
+        <p>This invoice is valid and binding upon electronic transmission. Northwind Data Analytics retains all rights to services provided.</p>
+    </div>
+</body>
+</html>

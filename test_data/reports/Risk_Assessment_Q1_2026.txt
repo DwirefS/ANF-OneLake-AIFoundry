@@ -1,0 +1,409 @@
+CAPITAL MARKETS FINANCIAL GROUP
+QUARTERLY RISK ASSESSMENT REPORT
+Q1 2026 (January - March 2026)
+
+Report Date: March 31, 2026
+Prepared by: Risk Management Division
+Distribution: Executive Leadership, Board Risk Committee, Regulatory Affairs
+
+================================================================================
+EXECUTIVE SUMMARY
+================================================================================
+
+This comprehensive risk assessment evaluates Capital Markets Financial Group's
+exposure across four primary risk categories during the first quarter of 2026.
+Overall risk profile remains within acceptable parameters with targeted mitigation
+strategies in place for identified exposures.
+
+Key Metrics:
+- Total Credit Risk Exposure: $4,200,000 across 12 counterparties
+- Market Risk (VaR 95%): $890,000
+- Operational Risk Incidents: 3 (all resolved)
+- Liquidity Position: Strong with current ratio of 2.1
+
+================================================================================
+1. CREDIT RISK ASSESSMENT
+================================================================================
+
+Total Credit Risk Exposure: $4,200,000
+Number of Counterparties: 12
+Average Exposure per Counterparty: $350,000
+
+1.1 Counterparty Breakdown
+
+Fabrikam Holdings, Inc.
+  - Exposure Amount: $625,000
+  - Credit Rating: A (Moody's)
+  - Industry: Technology/Cloud Services
+  - Risk Assessment: LOW
+  - Collateral: None
+  - Last Review Date: March 15, 2026
+  - Status: Performing - No issues noted
+
+Woodgrove Bank
+  - Exposure Amount: $890,000
+  - Credit Rating: AA- (S&P)
+  - Industry: Financial Services
+  - Risk Assessment: LOW
+  - Collateral: Government Securities ($945,000)
+  - Last Review Date: March 10, 2026
+  - Status: Performing - Well-capitalized counterparty
+
+Adventure Works Capital LLC
+  - Exposure Amount: $545,000
+  - Credit Rating: BBB+ (Fitch)
+  - Industry: Investment Management
+  - Risk Assessment: MEDIUM
+  - Collateral: Corporate Bonds ($575,000)
+  - Last Review Date: March 8, 2026
+  - Status: Performing - Under monitoring
+
+Proseware Inc.
+  - Exposure Amount: $423,000
+  - Credit Rating: A- (Moody's)
+  - Industry: Manufacturing
+  - Risk Assessment: LOW-MEDIUM
+  - Collateral: Trade Receivables ($450,000)
+  - Last Review Date: February 28, 2026
+  - Status: Performing - Quarterly compliance reviews conducted
+
+Humongous Insurance Company
+  - Exposure Amount: $312,000
+  - Credit Rating: A (S&P)
+  - Industry: Insurance
+  - Risk Assessment: LOW
+  - Collateral: None
+  - Last Review Date: March 20, 2026
+  - Status: Performing - Strong capital position
+
+Contoso Pharmaceuticals Corp
+  - Exposure Amount: $267,000
+  - Credit Rating: BBB (Fitch)
+  - Industry: Healthcare/Pharmaceuticals
+  - Risk Assessment: MEDIUM
+  - Collateral: Inventory ($285,000)
+  - Last Review Date: February 15, 2026
+  - Status: Performing - FDA approval delays noted, monitoring
+
+Litware Financial Services
+  - Exposure Amount: $238,000
+  - Credit Rating: BBB+ (Moody's)
+  - Industry: Financial Services
+  - Risk Assessment: MEDIUM
+  - Collateral: Cash ($250,000)
+  - Last Review Date: March 5, 2026
+  - Status: Performing - Compliant with covenants
+
+Tailspin Aviation Group
+  - Exposure Amount: $198,000
+  - Credit Rating: B+ (Fitch)
+  - Industry: Aviation/Transportation
+  - Risk Assessment: MEDIUM-HIGH
+  - Collateral: Fleet Assets ($215,000)
+  - Last Review Date: March 22, 2026
+  - Status: Watch List - Fuel cost volatility concern
+
+Margie's Travel Services
+  - Exposure Amount: $156,000
+  - Credit Rating: BB (S&P)
+  - Industry: Travel & Hospitality
+  - Risk Assessment: MEDIUM-HIGH
+  - Collateral: Operating Equipment ($170,000)
+  - Last Review Date: January 30, 2026
+  - Status: Performing - Post-pandemic recovery trajectory
+
+Wingtip Toys Manufacturing
+  - Exposure Amount: $124,000
+  - Credit Rating: BBB- (Moody's)
+  - Industry: Consumer Products
+  - Risk Assessment: MEDIUM
+  - Collateral: Inventory & Equipment ($135,000)
+  - Last Review Date: February 10, 2026
+  - Status: Performing - Seasonal business cycle typical
+
+Fourth Coffee Retail Corp
+  - Exposure Amount: $156,000
+  - Credit Rating: BBB (Fitch)
+  - Industry: Retail/Food & Beverage
+  - Risk Assessment: MEDIUM
+  - Collateral: Real Estate ($180,000)
+  - Last Review Date: March 18, 2026
+  - Status: Performing - Strong brand presence
+
+Graphic Design Institute LLC
+  - Exposure Amount: $166,000
+  - Credit Rating: B (S&P)
+  - Industry: Professional Services
+  - Risk Assessment: MEDIUM-HIGH
+  - Collateral: Client Contracts ($185,000)
+  - Last Review Date: March 12, 2026
+  - Status: Watch List - Cash flow timing concerns
+
+1.2 Credit Risk Concentration
+
+Investment Grade (A or better): 54% of exposure ($2,268,000)
+Upper Medium Grade (BBB+/BBB): 32% of exposure ($1,344,000)
+Lower Medium Grade (BBB- to B): 14% of exposure ($588,000)
+
+Geographic Concentration:
+- United States: 78% ($3,276,000)
+- Canada: 12% ($504,000)
+- Western Europe: 10% ($420,000)
+
+1.3 Credit Risk Mitigation Measures
+
+- Collateral held against 75% of total exposure
+- Quarterly stress testing against economic downturns
+- Continuous monitoring of counterparty financial statements
+- Covenant monitoring for all exposures above $200,000
+- Credit default swap hedges on 5 largest exposures ($2.8M notional)
+
+================================================================================
+2. MARKET RISK ASSESSMENT
+================================================================================
+
+2.1 Value at Risk (VaR) Analysis - 95% Confidence Level
+
+One-Day VaR: $890,000
+Ten-Day VaR: $2,198,000
+Monthly VaR: $4,785,000
+
+Portfolio VaR represents maximum expected loss under normal market conditions.
+
+2.2 Market Risk Components
+
+Equity Risk:
+  - Equity holdings exposure: $61,540,000
+  - Beta-adjusted volatility: 1.15
+  - Sector concentration risk: Technology (42%), Healthcare (28%), Financials (30%)
+  - Stress test result (S&P -20%): Loss of $12,308,000
+
+Fixed Income Risk:
+  - Bond portfolio value: $35,810,000
+  - Duration: 4.2 years
+  - Modified duration: 4.15
+  - Interest rate +100bps shock: Loss of $1,488,000
+  - Current yield to maturity: 4.67%
+
+Currency Risk:
+  - EUR exposure: €2,400,000 (notional value $2,640,000)
+  - GBP exposure: £890,000 (notional value $1,114,000)
+  - CAD exposure: CAD 1,200,000 (notional value $891,000)
+  - Hedging ratio: 65% of foreign currency exposure
+  - Year-to-date FX loss: $156,000 (recorded in P&L)
+
+Commodity Risk:
+  - Oil futures exposure: Long 500 contracts (WTI)
+  - Gold futures exposure: Long 100 contracts (COMEX)
+  - Hedging ratios: 30% of underlying inflation exposure
+  - Q1 commodity volatility: 12-18% across major indices
+
+2.3 Stress Testing Results (Q1 2026)
+
+Scenario: Market Shock (2008 Financial Crisis Conditions)
+- Equity markets decline 40%: Loss of $24,616,000
+- Fixed income spreads widen 300bps: Loss of $5,187,000
+- VIX spike to 60: Loss of derivative positions $3,200,000
+- Total estimated loss: $32,003,000
+- Impact on capital ratio: 2.1 percentage points (still above minimum)
+
+Scenario: Pandemic Disruption (COVID-19 Scale Event)
+- Equity markets decline 25%: Loss of $15,385,000
+- Fixed income spreads widen 150bps: Loss of $1,492,000
+- Liquidity dries up (spreads double): Loss of $2,400,000
+- Total estimated loss: $19,277,000
+- Capital ratio impact: 1.3 percentage points
+
+Scenario: Stagflation (High Inflation, Economic Slowdown)
+- Equity markets decline 15%: Loss of $9,231,000
+- Fixed income value declines (rate shock): Loss of $3,156,000
+- Commodities rally (inflation hedge): Gain of $1,200,000
+- Net estimated loss: $11,187,000
+- Capital ratio impact: 0.8 percentage points
+
+2.4 Market Risk Mitigation
+
+- Options strategies employed to limit downside on equity portfolio
+- Interest rate swaps hedging 45% of duration risk
+- Diversification across asset classes and geographies
+- Dynamic rebalancing thresholds (monthly reviews)
+- Hedging costs in Q1: $312,000
+
+================================================================================
+3. OPERATIONAL RISK ASSESSMENT
+================================================================================
+
+Total Operational Risk Incidents in Q1 2026: 3
+
+Incident 1: Database Access Control Breach
+  - Date Detected: February 3, 2026
+  - Severity: MEDIUM
+  - Description: Unauthorized access attempt to trading system database.
+    Detection occurred within 4 minutes of initial access attempt.
+  - Root Cause: Contractor account not deactivated upon contract termination
+  - Impact: No data accessed; incident contained immediately
+  - Resolution: All contractor access terminated within 2 hours;
+    account management procedures updated
+  - Lessons Learned: Enhanced contractor offboarding checklist implemented
+  - Resolution Date: February 5, 2026 (RESOLVED)
+
+Incident 2: Manual Trade Entry Error
+  - Date Detected: February 18, 2026
+  - Severity: MEDIUM
+  - Description: Junior trader entered incorrect trade size (1000 shares
+    instead of 100 shares) on equity order, resulting in unauthorized exposure.
+  - Financial Impact: Realized loss of $47,300 on position liquidation
+  - Root Cause: Insufficient verification of large orders; new trader insufficient
+    training
+  - Mitigation: Position closed immediately upon detection (8-minute latency)
+  - Resolution: Enhanced training program for junior staff; implementation of
+    dual verification for trades >500 shares
+  - Resolution Date: February 20, 2026 (RESOLVED)
+  - Control Enhancement: Additional training class conducted, 12 traders participated
+
+Incident 3: System Downtime - Email and Communications
+  - Date Detected: March 10, 2026
+  - Severity: LOW-MEDIUM
+  - Description: Email system outage affecting all users for 3 hours and
+    22 minutes during market hours. Caused communication delays on 2 minor trades.
+  - Root Cause: Hardware failure in primary email server; backup failover delayed
+  - Financial Impact: None (trades executed later same day)
+  - Business Impact: Minor client communication delays; no formal complaints received
+  - Recovery Time: 3 hours 22 minutes
+  - Resolution: Hardware replacement completed; failover testing conducted
+    with improved RPO/RTO to 15 minutes
+  - Resolution Date: March 12, 2026 (RESOLVED)
+
+3.1 Operational Risk Profile
+
+Key Risk Categories Monitored:
+- Technology and Systems: 5 risk events tracked (no incidents, 3 near-misses)
+- Compliance and Regulatory: 2 risk events tracked (no incidents)
+- Fraud and Security: 1 incident reported (the database breach)
+- Transaction Processing: 1 incident reported (the trade entry error)
+- Organizational Changes: 1 incident reported (system downtime)
+
+Operational Risk Insurance:
+- Cyber liability coverage: $5,000,000 limit
+- Errors & Omissions: $10,000,000 limit
+- All policies current and compliant
+
+3.2 Operational Risk Mitigation
+
+- Business continuity testing: Completed quarterly
+- Disaster recovery drills: Quarterly (most recent March 15, 2026)
+- Staff training on internal controls: Mandatory annual completion (98% compliant)
+- Third-party vendor risk assessments: Annual reviews completed for 15 vendors
+- Incident tracking and trend analysis: Ongoing (no adverse trends detected)
+
+================================================================================
+4. LIQUIDITY RISK ASSESSMENT
+================================================================================
+
+4.1 Liquidity Metrics (as of March 31, 2026)
+
+Current Ratio: 2.1 (Industry benchmark: 1.5-2.5)
+Quick Ratio: 1.8 (Industry benchmark: 1.0-1.5)
+Cash and Cash Equivalents: $23,400,000
+Marketable Securities (30-day liquidity): $18,200,000
+Total Liquid Assets: $41,600,000
+Current Liabilities: $19,800,000
+
+4.2 Asset Composition
+
+Highly Liquid Assets (< 1 day to convert):
+  - Cash and deposits: $23,400,000 (42%)
+  - Treasury securities: $15,600,000 (28%)
+
+Liquid Assets (1-7 days):
+  - Investment-grade corporate bonds: $12,400,000 (22%)
+  - Equity securities (large cap): $9,800,000 (18%)
+
+Moderately Liquid Assets (1-4 weeks):
+  - Mid-cap equities: $8,600,000 (15%)
+  - High-yield bonds: $5,200,000 (9%)
+
+Less Liquid Assets (> 4 weeks):
+  - Private equity investments: $3,600,000 (6%)
+  - Real estate holdings: $2,100,000 (4%)
+
+4.3 Liquidity Stress Testing
+
+Scenario: Moderate Stress (customer withdrawal of 15%)
+  - Liquid funds required: $9,900,000
+  - Available liquid assets: $41,600,000
+  - Coverage ratio: 4.2x
+  - Result: PASS - Easily covered
+
+Scenario: Severe Stress (customer withdrawal of 30%)
+  - Liquid funds required: $19,800,000
+  - Available liquid assets: $41,600,000
+  - Coverage ratio: 2.1x
+  - Result: PASS - Adequately covered
+
+Scenario: Extreme Stress (customer withdrawal of 50%, market illiquidity)
+  - Liquid funds required: $33,000,000
+  - Available liquid assets: $41,600,000 (less 15% haircut = $35,360,000)
+  - Coverage ratio: 1.07x
+  - Result: MARGINAL - Would require emergency funding access
+
+4.4 Funding and Debt Management
+
+Total Debt Outstanding: $28,600,000
+  - Bank credit facilities: $15,000,000 (3-year revolving credit, undrawn)
+  - Senior unsecured bonds: $13,600,000 (average maturity 4.2 years)
+  - Commercial paper program: $0 outstanding
+
+Debt Maturity Profile:
+  - Due within 1 year: $6,400,000 (22%)
+  - Due 1-3 years: $14,200,000 (50%)
+  - Due 3+ years: $8,000,000 (28%)
+
+Average Cost of Funding: 3.28%
+Liquidity Coverage Ratio: 135% (regulatory minimum: 100%)
+Net Stable Funding Ratio: 118% (regulatory minimum: 100%)
+
+4.5 Liquidity Risk Mitigation
+
+- Diversified funding sources across multiple markets
+- Staggered debt maturity profile (no concentration)
+- Established banking relationships (8 primary providers)
+- Access to Fed discount window facilities
+- Liquidity reserves exceeding 200% of monthly operating expenses
+
+================================================================================
+5. SUMMARY AND RECOMMENDATIONS
+================================================================================
+
+Overall Risk Assessment: CONTROLLED
+
+The Capital Markets Financial Group demonstrates a well-managed risk profile
+with appropriate controls and mitigation strategies across all primary risk
+categories. Key strengths include:
+
+1. Conservative credit exposure with strong counterparty quality
+2. Robust liquidity position with multiple funding sources
+3. Effective market risk management with comprehensive hedging
+4. Minimal operational incidents with swift resolution processes
+
+Recommendations for Q2 2026:
+
+1. CREDIT RISK: Continue quarterly monitoring of Tailspin Aviation and
+   Graphic Design Institute; consider reducing exposure if credit trends deteriorate.
+
+2. MARKET RISK: Implement additional hedging on equity portfolio given elevated
+   geopolitical tensions; review currency hedging ratios in light of interest
+   rate expectations.
+
+3. OPERATIONAL RISK: Expand system redundancy for email infrastructure;
+   increase frequency of disaster recovery testing to monthly basis.
+
+4. LIQUIDITY RISK: Maintain current liquidity position; monitor refinancing
+   conditions for upcoming debt maturity in Q3 2026 ($4.2M due in July).
+
+Report Approved By:
+Chief Risk Officer: John Martinez
+Date: March 31, 2026
+
+Next Review Date: June 30, 2026 (Q2 2026 Assessment)
+================================================================================

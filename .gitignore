@@ -27,6 +27,10 @@ email_to_sub_admin.md
 ADMIN_REQUESTS_FOR_DISHANK.md
 admin-email-permissions-request.docx
 
+# --- Deployment summaries & audit reports (contain real resource IDs, subscription IDs) ---
+automation/DEPLOYMENT-SUMMARY.md
+SECURITY_AUDIT_REPORT.md
+
 # --- Test data (kept in repo — used by automation to populate ANF volume via SCP to SUSE VM) ---
 # test_data/
 

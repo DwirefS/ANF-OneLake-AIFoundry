@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zero-Copy RAG Architecture — ANF + OneLake + AI Foundry</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #1a1d23;
+    color: #e0e6f0;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  .container {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 30px 20px;
+  }
+  h1 {
+    text-align: center;
+    font-size: 28px;
+    font-weight: 700;
+    background: linear-gradient(135deg, #00d4ff, #7b61ff, #ff6b9d);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 6px;
+  }
+  .subtitle {
+    text-align: center;
+    color: #8892a8;
+    font-size: 14px;
+    margin-bottom: 30px;
+    letter-spacing: 0.5px;
+  }
+
+  /* Main pipeline container */
+  .pipeline {
+    display: flex;
+    align-items: stretch;
+    gap: 60px;
+    position: relative;
+    margin-bottom: 30px;
+  }
+
+  /* Stage blocks */
+  .stage {
+    flex: 1;
+    position: relative;
+    min-height: 320px;
+    display: flex;
+    flex-direction: column;
+  }
+  .stage-header {
+    padding: 10px 12px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    border-bottom: 2px solid;
+  }
+  .stage-body {
+    flex: 1;
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: relative;
+  }
+
+  /* Color themes per stage */
+  .stage-data { background: #242a33; }
+  .stage-data .stage-header { background: #1f5d44; color: #5dd98e; border-color: #5dd98e40; }
+
+  .stage-transport { background: #2a2d35; }
+  .stage-transport .stage-header { background: #3d3861; color: #b8a3ff; border-color: #b8a3ff40; }
+
+  .stage-fabric { background: #26323e; }
+  .stage-fabric .stage-header { background: #2b5a8f; color: #67d5ff; border-color: #67d5ff40; }
+
+  .stage-search { background: #3d2f1f; }
+  .stage-search .stage-header { background: #7d5a2d; color: #ffb566; border-color: #ffb56640; }
+
+  .stage-agent { background: #342a37; }
+  .stage-agent .stage-header { background: #6b3960; color: #ff6fa3; border-color: #ff6fa340; }
+
+  /* Component cards */
+  .component {
+    background: #2a2f38;
+    border: 1px solid #3a4452;
+    border-radius: 8px;
+    padding: 9px 11px;
+    position: relative;
+    transition: all 0.2s;
+  }
+  .component:hover {
+    border-color: #3b4f72;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  }
+  .component-icon {
+    font-size: 18px;
+    margin-bottom: 4px;
+  }
+  .component-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: #e0e6f0;
+    margin-bottom: 2px;
+  }
+  .component-detail {
+    font-size: 10px;
+    color: #7a8599;
+    line-height: 1.4;
+  }
+  .component-tech {
+    display: inline-block;
+    font-size: 9px;
+    background: #3d5a7d;
+    color: #8ebeff;
+    padding: 2px 6px;
+    border-radius: 3px;
+    margin-top: 4px;
+    margin-right: 3px;
+  }
+  .component-tech.green { color: #7fd4a3; background: #2a5d45; }
+  .component-tech.purple { color: #c5b3ff; background: #4a4570; }
+  .component-tech.orange { color: #ffb566; background: #6d5533; }
+  .component-tech.pink { color: #ff8fb5; background: #6b3960; }
+
+  /* Flow arrows between stages */
+  .flow-arrow {
+    position: absolute;
+    top: 50%;
+    right: -40px;
+    transform: translateY(-50%);
+    z-index: 10;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #3d4656;
+    border: 1.5px solid #5a6a82;
+    border-radius: 50%;
+    font-size: 12px;
+    color: #60a5fa;
+  }
+
+  /* Protocol labels on arrows */
+  .protocol-label {
+    position: absolute;
+    top: 50%;
+    right: -70px;
+    transform: translateY(-50%) translateY(28px);
+    font-size: 8px;
+    color: #5a6a80;
+    white-space: nowrap;
+    text-align: center;
+    z-index: 11;
+    width: 100px;
+    line-height: 1.3;
+  }
+  .protocol-label strong {
+    display: block;
+    color: #7a8aaa;
+    font-size: 9px;
+    font-weight: 700;
+  }
+
+  /* Bottom detail sections */
+  .details-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin-top: 20px;
+  }
+  .detail-box {
+    background: #26323e;
+    border: 1px solid #3a4452;
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .detail-box h3 {
+    font-size: 13px;
+    font-weight: 700;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .detail-box ul {
+    list-style: none;
+    font-size: 11px;
+    color: #8892a8;
+    line-height: 1.8;
+  }
+  .detail-box li::before {
+    content: '→ ';
+    color: #3b82f6;
+  }
+
+  /* Zero-copy callout */
+  .zero-copy-banner {
+    text-align: center;
+    margin: 20px 0 10px;
+    padding: 12px 20px;
+    background: linear-gradient(135deg, #2a5d45, #4a4570, #2a5d45);
+    border: 1px solid #5dd98e40;
+    border-radius: 10px;
+  }
+  .zero-copy-banner .tag {
+    display: inline-block;
+    background: #5dd98e30;
+    color: #7fd4a3;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 12px;
+    border-radius: 20px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .zero-copy-banner p {
+    font-size: 12px;
+    color: #8892a8;
+    max-width: 800px;
+    margin: 0 auto;
+    line-height: 1.5;
+  }
+  .zero-copy-banner strong { color: #e0e6f0; }
+
+  /* Responsive */
+  @media (max-width: 1100px) {
+    .pipeline { flex-wrap: wrap; }
+    .stage { min-width: 250px; }
+    .flow-arrow { display: none; }
+    .protocol-label { display: none; }
+    .details-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Zero-Copy RAG Pipeline Architecture</h1>
+  <p class="subtitle">Azure NetApp Files → OneLake → AI Search → Microsoft Foundry Agent</p>
+
+  <div class="zero-copy-banner">
+    <div class="tag">Zero-Copy Architecture</div>
+    <p><strong>Data</strong> never leaves <strong>ANF storage</strong>. OneLake shortcuts provide a virtualized view via the Object REST API (S3-Compatible). No ETL, no data duplication, no movement — just pointers. AI Search indexes content in-place through the shortcut, and the AI Agent queries the vector index at inference time.</p>
+  </div>
+
+  <!-- Main Pipeline -->
+  <div class="pipeline">
+
+    <!-- Stage 1: Data Layer (ANF) -->
+    <div class="stage stage-data">
+      <div class="stage-header">1 — Data Layer</div>
+      <div class="stage-body">
+        <div class="component">
+          <div class="component-icon">🐧</div>
+          <div class="component-name">SUSE Linux VM</div>
+          <div class="component-detail">NFS client mounts ANF volume, populates with financial documents (PDFs, CSVs, reports)</div>
+          <span class="component-tech green">NFSv4.1</span>
+          <span class="component-tech green">mount -t nfs4</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">📦</div>
+          <div class="component-name">Azure NetApp Files Volume</div>
+          <div class="component-detail">Enterprise NAS storage, NFSv4.1 protocol, delegated subnet. Single source of truth for all documents.</div>
+          <span class="component-tech green">Flexible service level</span>
+          <span class="component-tech green">Standard networking</span>
+          <span class="component-tech green">100 GiB</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🪣</div>
+          <div class="component-name">ANF Object REST API Bucket (S3-Compatible)</div>
+          <div class="component-detail">Object REST API (2025-03-01-preview). Exposes NFS data as objects. Self-signed TLS cert (CN=FQDN). Access/Secret key pair.</div>
+          <span class="component-tech green">Object REST API</span>
+          <span class="component-tech green">S3-Compatible</span>
+          <span class="component-tech green">TLS 1.2</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="protocol-label"><strong>Object REST API / HTTPS</strong>Self-signed cert<br>Access + Secret key</div>
+      </div>
+    </div>
+
+    <!-- Stage 2: Gateway -->
+    <div class="stage stage-transport">
+      <div class="stage-header">2 — Secure Transport</div>
+      <div class="stage-body">
+        <div class="component">
+          <div class="component-icon">🖥️</div>
+          <div class="component-name">Windows Gateway VM</div>
+          <div class="component-detail">Hosts OPDG service. Self-signed cert imported to Trusted Root CA store. hosts file maps FQDN → ANF bucket IP.</div>
+          <span class="component-tech purple">Windows Server</span>
+          <span class="component-tech purple">certutil</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🔌</div>
+          <div class="component-name">On-Premises Data Gateway</div>
+          <div class="component-detail">Bridges private VNet to Fabric cloud service. Registered headlessly via DataGateway PowerShell module (pwsh 7+). Relays Object REST API traffic.</div>
+          <span class="component-tech purple">OPDG</span>
+          <span class="component-tech purple">DataGateway PS</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🔐</div>
+          <div class="component-name">TLS Certificate Chain</div>
+          <div class="component-detail">openssl x509 self-signed → RSA traditional key → base64 PEM combined → bucket server.certificateObject. CN must match server.fqdn.</div>
+          <span class="component-tech purple">x509</span>
+          <span class="component-tech purple">RSA</span>
+          <span class="component-tech purple">PEM</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="protocol-label"><strong>OPDG Relay</strong>Encrypted tunnel<br>to Fabric service</div>
+      </div>
+    </div>
+
+    <!-- Stage 3: Fabric OneLake -->
+    <div class="stage stage-fabric">
+      <div class="stage-header">3 — Virtualized Data Lake</div>
+      <div class="stage-body">
+        <div class="component">
+          <div class="component-icon">🏭</div>
+          <div class="component-name">Fabric Workspace</div>
+          <div class="component-detail">Logical container bound to Fabric capacity (F-SKU or Trial). Hosts Lakehouse + connections.</div>
+          <span class="component-tech">Fabric REST API</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🏠</div>
+          <div class="component-name">Lakehouse (OneLake)</div>
+          <div class="component-detail">Delta Lake / Parquet-native storage. Files/ folder contains OneLake shortcuts pointing to ANF Object REST API.</div>
+          <span class="component-tech">Delta Lake</span>
+          <span class="component-tech">OneLake</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🔗</div>
+          <div class="component-name">OneLake Shortcut → ANF Object REST API</div>
+          <div class="component-detail">Object REST API shortcut via OPDG connection. OneLake shortcuts with ANF in the background — zero-copy virtualization. No data replication.</div>
+          <span class="component-tech">OneLake Shortcut</span>
+          <span class="component-tech">connectionId</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="protocol-label"><strong>OneLake Shortcut</strong>Object REST API<br>via ANF</div>
+      </div>
+    </div>
+
+    <!-- Stage 4: AI Search -->
+    <div class="stage stage-search">
+      <div class="stage-header">4 — Index & Vectorize</div>
+      <div class="stage-body">
+        <div class="component">
+          <div class="component-icon">🔍</div>
+          <div class="component-name">Azure AI Search Service</div>
+          <div class="component-detail">Enterprise search service for indexing, retrieval, and vector operations. Hybrid search with semantic reranking.</div>
+          <span class="component-tech orange">AI Search</span>
+          <span class="component-tech orange">Standard SKU</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">📑</div>
+          <div class="component-name">Data Source (OneLake Shortcut)</div>
+          <div class="component-detail">Azure AI Search indexes content through OneLake shortcut to ANF. Managed Identity with Fabric Workspace Contributor role.</div>
+          <span class="component-tech orange">OneLake</span>
+          <span class="component-tech orange">MI RBAC</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">⚙️</div>
+          <div class="component-name">Skillset Pipeline</div>
+          <div class="component-detail">Document Intelligence (OCR / layout), text splitting (2000 char chunks, 500 overlap), Azure OpenAI embedding (text-embedding-3-large), optional image verbalization for multimodal.</div>
+          <span class="component-tech orange">DocIntel</span>
+          <span class="component-tech orange">Split</span>
+          <span class="component-tech orange">Embed</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🧮</div>
+          <div class="component-name">Vector Index</div>
+          <div class="component-detail">HNSW algorithm (m=4, efConstruction=400). 3072-dim vectors. Hybrid retrieval: vector + keyword + semantic reranker. Exhaustive KNN fallback.</div>
+          <span class="component-tech orange">HNSW</span>
+          <span class="component-tech orange">3072-dim</span>
+          <span class="component-tech orange">Hybrid</span>
+        </div>
+        <div class="flow-arrow">→</div>
+        <div class="protocol-label"><strong>Search API</strong>Vector + keyword<br>hybrid query</div>
+      </div>
+    </div>
+
+    <!-- Stage 5: AI Agent -->
+    <div class="stage stage-agent">
+      <div class="stage-header">5 — AI Agent</div>
+      <div class="stage-body">
+        <div class="component">
+          <div class="component-icon">🤖</div>
+          <div class="component-name">Microsoft Foundry AI Agent</div>
+          <div class="component-detail">Microsoft Foundry (Azure AI Agent Service). Orchestrates reasoning + retrieval. System prompt defines Capital Markets Financial Analyst persona.</div>
+          <span class="component-tech pink">Agent Service</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🧠</div>
+          <div class="component-name">LLM Reasoning + Safeguarding</div>
+          <div class="component-detail">GPT-4.1 (or any supported model). Multi-turn conversation with grounded retrieval. Content safety, responsible AI guardrails. Citations from source documents.</div>
+          <span class="component-tech pink">GPT-4.1</span>
+          <span class="component-tech pink">128K ctx</span>
+          <span class="component-tech pink">Guardrails</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🔐</div>
+          <div class="component-name">Safeguarding / Guardrails</div>
+          <div class="component-detail">Content safety, responsible AI, jailbreak prevention. Integrated with LLM reasoning for safe outputs.</div>
+          <span class="component-tech pink">Content Safety</span>
+          <span class="component-tech pink">Responsible AI</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">💾</div>
+          <div class="component-name">Agent Memory + Cosmos DB</div>
+          <div class="component-detail">Persistent conversation history and context. Cosmos DB for scalable, multi-tenant agent state storage.</div>
+          <span class="component-tech pink">Cosmos DB</span>
+          <span class="component-tech pink">Memory</span>
+        </div>
+        <div class="component">
+          <div class="component-icon">🔧</div>
+          <div class="component-name">Function Tool Calls</div>
+          <div class="component-detail">Azure AI Search (grounding tool) for RAG retrieval. File Generation for report creation. Code Interpreter for data analysis and visualization.</div>
+          <span class="component-tech pink">RAG</span>
+          <span class="component-tech pink">Code Gen</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detail sections -->
+  <div class="details-row">
+    <div class="detail-box">
+      <h3 style="color: #4ade80;">🔒 Security & Authentication</h3>
+      <ul>
+        <li>Self-signed x509 cert: openssl req → RSA traditional key</li>
+        <li>Certificate CN must match ANF bucket server.fqdn exactly</li>
+        <li>Cert + key combined PEM → base64 encoded → bucket API</li>
+        <li>Gateway VM: certutil -addstore Root cert.pem</li>
+        <li>hosts file: maps FQDN → ANF bucket private IP (10.0.x.x)</li>
+        <li>Object REST API Access Key + Secret Key for bucket access</li>
+        <li>Service Principal (client_credentials) for Fabric API</li>
+        <li>Managed Identity + RBAC for AI Search → AI Services</li>
+        <li>AAD auth for Microsoft Foundry connections (no API keys)</li>
+      </ul>
+    </div>
+    <div class="detail-box">
+      <h3 style="color: #60a5fa;">🏗️ Infrastructure (Bicep IaC)</h3>
+      <ul>
+        <li>VNet: /16 with subnets for default, ANF delegated, Bastion</li>
+        <li>ANF: NetApp Account → Capacity Pool → NFS Volume</li>
+        <li>Gateway VM: Windows Server + OPDG + cert + hosts</li>
+        <li>SUSE VM: NFS mount + data loading (blob staging path)</li>
+        <li>Azure Bastion: Secure RDP when no public IP</li>
+        <li>AI Search: Standard SKU, System Managed Identity</li>
+        <li>AI Services: OpenAI + Doc Intelligence multi-service</li>
+        <li>Microsoft Foundry Hub: Storage Account + Key Vault + Hub + Project</li>
+        <li>RBAC: Cog Services OpenAI User, Storage Blob Contributor</li>
+      </ul>
+    </div>
+    <div class="detail-box">
+      <h3 style="color: #fb923c;">⚡ Zero-Copy Data Flow</h3>
+      <ul>
+        <li>Write path: SUSE VM → NFS mount → ANF volume (files land)</li>
+        <li>Object REST API: ANF exposes same bytes as objects (S3-Compatible protocol, no copy)</li>
+        <li>OPDG bridges private VNet ANF to Fabric cloud service</li>
+        <li>OneLake shortcut: pointer to ANF Object REST API (no data movement)</li>
+        <li>AI Search indexer: reads via OneLake shortcut</li>
+        <li>Skillset: chunk → embed → vectorize (stored in search index)</li>
+        <li>Agent: hybrid search → top-K retrieval → LLM grounding</li>
+        <li>Total copies of raw data: ZERO (only vector embeddings stored)</li>
+        <li>Update latency: near-real-time (NFS write → S3 visible)</li>
+      </ul>
+    </div>
+  </div>
+
+  <div style="text-align: center; margin-top: 20px; color: #4a5568; font-size: 11px;">
+    Zero-Copy RAG Workshop — Azure NetApp Files + Microsoft Fabric OneLake + Microsoft Foundry AI<br>
+    Architecture by NetApp &amp; Microsoft | Capital Markets Financial Agent Demo
+  </div>
+</div>
+</body>
+</html>
