@@ -31,6 +31,8 @@ admin-email-permissions-request.docx
 automation/DEPLOYMENT-SUMMARY.md
 SECURITY_AUDIT_REPORT.md
 
+# --- Test data (uploaded to ANF volume, not needed in repo) ---
+test_data/
 # --- Test data (kept in repo — used by automation to populate ANF volume via SCP to SUSE VM) ---
 # test_data/
 
